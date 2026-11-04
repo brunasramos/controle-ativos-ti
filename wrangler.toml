@@ -6,4 +6,4 @@ compatibility_date = "2024-09-23"
 [[d1_databases]]
 binding = "DB"
 database_name = "controle-ativos-ti"
-database_id = "COLE_AQUI_O_DATABASE_ID"
+database_id = "7abc34b9-28aa-4cf3-afe4-e4015b74e8ab"
