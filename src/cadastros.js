@@ -1,0 +1,194 @@
+// Cadastros: filiais, categorias, funcionários, equipamentos e linhas
+import { falha, um, todos, stmt, uuid, agora, auditoria, txt, CONSERVACOES } from './util.js';
+
+const bool = (v) => (v === true || v === 1 || v === '1' || v === 'true' || v === 'on' ? 1 : 0);
+const digitos = (v) => { const s = txt(v); return s ? s.replace(/\D/g, '') || null : null; };
+const uf = (v) => { const s = txt(v); return s ? s.toUpperCase().slice(0, 2) : null; };
+const data = (v) => {
+  const s = txt(v);
+  if (s && !/^\d{4}-\d{2}-\d{2}$/.test(s)) falha(400, 'Use datas no formato AAAA-MM-DD.');
+  return s;
+};
+const num = (v) => {
+  const s = txt(v);
+  if (s === null) return null;
+  const n = Number(s.replace(/\./g, '').replace(',', '.').replace(/[^\d.-]/g, '')) ;
+  if (Number.isNaN(n)) falha(400, 'Valor numérico inválido.');
+  return n;
+};
+// Valores numéricos vindos de <input type=number> já chegam com ponto decimal
+const valor = (v) => (typeof v === 'number' ? v : (/^\d+(\.\d+)?$/.test(String(v ?? '').trim()) ? Number(v) : num(v)));
+
+export const CADASTROS = {
+  filiais: {
+    rotulo: 'filial', view: 'vw_resumo_filial', ordem: 'nome',
+    campos: { codigo: txt, nome: txt, cidade: txt, uf, responsavel: txt, ativa: bool },
+    obrigatorios: { codigo: 'Código', nome: 'Nome' },
+    padroes: { ativa: 1 },
+    filtros: { ativa: 'ativa' },
+    busca: ['codigo', 'nome', 'cidade', 'responsavel'],
+  },
+  categorias: {
+    rotulo: 'categoria', view: 'vw_resumo_categoria', ordem: 'nome',
+    campos: { nome: txt, usa_imei: bool, usa_linha: bool, ativa: bool },
+    obrigatorios: { nome: 'Nome' },
+    padroes: { ativa: 1, usa_imei: 0, usa_linha: 0 },
+    filtros: { ativa: 'ativa' },
+  },
+  funcionarios: {
+    rotulo: 'funcionário', view: 'vw_funcionarios', ordem: 'nome',
+    campos: { matricula: txt, nome: txt, cpf: digitos, departamento: txt, cargo: txt, filial_id: txt, data_admissao: data },
+    obrigatorios: { matricula: 'Matrícula', nome: 'Nome', filial_id: 'Filial' },
+    filtros: { status: 'status', filial_id: 'filial_id' },
+    busca: ['nome', 'matricula', 'cpf', 'cargo', 'departamento'],
+  },
+  equipamentos: {
+    rotulo: 'equipamento', view: 'vw_equipamentos', ordem: 'patrimonio',
+    campos: {
+      patrimonio: txt, categoria_id: txt, descricao: txt, fabricante: txt, numero_serie: txt, imei: digitos,
+      numero_telefone: txt, operadora: txt, data_aquisicao: data, nota_fiscal: txt, valor_aquisicao: valor,
+      conservacao: txt, observacoes: txt,
+    },
+    somenteCriacao: { filial_id: txt },
+    obrigatorios: { patrimonio: 'Patrimônio', categoria_id: 'Categoria', descricao: 'Descrição/modelo' },
+    obrigatoriosCriacao: { filial_id: 'Filial' },
+    padroes: { conservacao: 'bom' },
+    filtros: { status: 'status', filial_id: 'filial_id', categoria_id: 'categoria_id', funcionario_id: 'funcionario_id' },
+    busca: ['patrimonio', 'descricao', 'fabricante', 'numero_serie', 'imei', 'funcionario', 'numero_telefone'],
+  },
+  linhas: {
+    rotulo: 'linha', view: 'vw_linhas', ordem: 'numero',
+    campos: {
+      numero: txt, numero_chip: txt, iccid: txt, operadora: txt, plano: txt,
+      filial_id: txt, funcionario_id: txt, aparelho_id: txt, status: txt, observacoes: txt,
+    },
+    obrigatorios: { numero: 'Número da linha', operadora: 'Operadora' },
+    padroes: { status: 'disponivel' },
+    filtros: { status: 'status', filial_id: 'filial_id', funcionario_id: 'funcionario_id', operadora: 'operadora' },
+    busca: ['numero', 'iccid', 'numero_chip', 'funcionario', 'plano', 'aparelho', 'aparelho_patrimonio'],
+  },
+};
+
+function normalizar(cfg, corpo, criacao) {
+  const conv = { ...cfg.campos, ...(criacao ? cfg.somenteCriacao : {}) };
+  const dados = {};
+  for (const [campo, fn] of Object.entries(conv)) {
+    if (campo in corpo) dados[campo] = fn(corpo[campo]);
+    if (criacao && (dados[campo] === null || dados[campo] === undefined) && cfg.padroes && campo in cfg.padroes) {
+      dados[campo] = cfg.padroes[campo];
+    }
+  }
+  return dados;
+}
+
+async function validar(ctx, nome, dados, antigo) {
+  const db = ctx.db;
+  const final = { ...(antigo || {}), ...dados };
+
+  if (nome === 'equipamentos') {
+    if (final.conservacao && !CONSERVACOES.includes(final.conservacao)) falha(400, 'Estado de conservação inválido.');
+    if (dados.imei && dados.imei.length !== 15) falha(400, 'O IMEI deve ter 15 dígitos.');
+    if (!antigo) {
+      const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
+      if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
+    }
+  }
+
+  if (nome === 'funcionarios') {
+    if (dados.cpf && dados.cpf.length !== 11) falha(400, 'O CPF deve ter 11 dígitos.');
+    if ('filial_id' in dados && dados.filial_id !== antigo?.filial_id) {
+      const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
+      if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
+    }
+  }
+
+  if (nome === 'linhas') {
+    if (!['disponivel', 'ativa', 'suspensa', 'cancelada'].includes(final.status)) falha(400, 'Situação da linha inválida.');
+    if (['disponivel', 'cancelada'].includes(final.status) && final.funcionario_id) {
+      falha(400, 'Uma linha disponível ou cancelada não pode ter funcionário responsável. Remova o responsável ou mude a situação para Ativa.');
+    }
+    if (final.status === 'cancelada') dados.aparelho_id = null;
+    if (dados.funcionario_id && dados.funcionario_id !== antigo?.funcionario_id) {
+      const f = await um(db, 'SELECT status FROM funcionarios WHERE id = ?', dados.funcionario_id);
+      if (!f) falha(400, 'Funcionário não encontrado.');
+      if (f.status !== 'ativo') falha(400, 'Não é possível vincular a linha a um funcionário desligado.');
+    }
+    if (dados.aparelho_id && dados.aparelho_id !== antigo?.aparelho_id) {
+      const e = await um(db,
+        `SELECT e.status, c.usa_linha FROM equipamentos e JOIN categorias c ON c.id = e.categoria_id WHERE e.id = ?`,
+        dados.aparelho_id);
+      if (!e) falha(400, 'Aparelho não encontrado.');
+      if (!e.usa_linha) falha(400, 'A categoria deste equipamento não aceita linha telefônica.');
+      if (e.status === 'baixado') falha(400, 'Este aparelho foi baixado.');
+    }
+  }
+}
+
+export async function listar(ctx, nome) {
+  const cfg = CADASTROS[nome];
+  const q = ctx.query;
+  const where = [];
+  const p = [];
+  for (const [param, col] of Object.entries(cfg.filtros || {})) {
+    if (q[param] !== undefined && q[param] !== '') { where.push(`${col} = ?`); p.push(q[param]); }
+  }
+  if (nome === 'equipamentos') {
+    if (q.sem_responsavel === '1') where.push("funcionario_id IS NULL AND status <> 'baixado'");
+    if (!q.status && q.incluir_baixados !== '1') where.push("status <> 'baixado'");
+  }
+  if (q.busca && cfg.busca) {
+    where.push('(' + cfg.busca.map((c) => `${c} LIKE ?`).join(' OR ') + ')');
+    cfg.busca.forEach(() => p.push(`%${q.busca.trim()}%`));
+  }
+  const sql = `SELECT * FROM ${cfg.view} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${cfg.ordem} COLLATE NOCASE LIMIT 5000`;
+  return todos(ctx.db, sql, ...p);
+}
+
+export async function criar(ctx, nome) {
+  const cfg = CADASTROS[nome];
+  const dados = normalizar(cfg, ctx.corpo, true);
+  const obrig = { ...cfg.obrigatorios, ...(cfg.obrigatoriosCriacao || {}) };
+  const faltando = Object.entries(obrig).filter(([k]) => dados[k] === null || dados[k] === undefined).map(([, r]) => r);
+  if (faltando.length) falha(400, `Preencha: ${faltando.join(', ')}.`);
+  await validar(ctx, nome, dados, null);
+
+  dados.id = uuid();
+  if (nome === 'linhas') dados.alterado_por = ctx.usuario.id;
+  const cols = Object.keys(dados);
+  await ctx.db.batch([
+    stmt(ctx.db, `INSERT INTO ${nome} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((k) => dados[k])),
+    auditoria(ctx.db, ctx.usuario, nome, dados.id, 'INSERT', null, dados),
+  ]);
+  return um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, dados.id);
+}
+
+export async function atualizar(ctx, nome) {
+  const cfg = CADASTROS[nome];
+  const antigo = await um(ctx.db, `SELECT * FROM ${nome} WHERE id = ?`, ctx.params.id);
+  if (!antigo) falha(404, `Registro de ${cfg.rotulo} não encontrado.`);
+  const dados = normalizar(cfg, ctx.corpo, false);
+  for (const [k, r] of Object.entries(cfg.obrigatorios)) {
+    if (k in dados && dados[k] === null) falha(400, `O campo ${r} é obrigatório.`);
+  }
+  await validar(ctx, nome, dados, antigo);
+  if (!Object.keys(dados).length) return um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, antigo.id);
+
+  dados.atualizado_em = agora();
+  if (nome === 'linhas') dados.alterado_por = ctx.usuario.id;
+  const cols = Object.keys(dados);
+  await ctx.db.batch([
+    stmt(ctx.db, `UPDATE ${nome} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((k) => dados[k]), antigo.id),
+    auditoria(ctx.db, ctx.usuario, nome, antigo.id, 'UPDATE', antigo, { ...antigo, ...dados }),
+  ]);
+  return um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, antigo.id);
+}
+
+export async function excluir(ctx, nome) {
+  const antigo = await um(ctx.db, `SELECT * FROM ${nome} WHERE id = ?`, ctx.params.id);
+  if (!antigo) falha(404, 'Registro não encontrado.');
+  await ctx.db.batch([
+    stmt(ctx.db, `DELETE FROM ${nome} WHERE id = ?`, antigo.id),
+    auditoria(ctx.db, ctx.usuario, nome, antigo.id, 'DELETE', antigo, null),
+  ]);
+  return { ok: true };
+}

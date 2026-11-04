@@ -1,0 +1,15 @@
+{
+  "name": "controle-ativos-ti",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Controle de ativos e materiais de TI (Cloudflare Pages + D1)",
+  "scripts": {
+    "dev": "wrangler pages dev",
+    "db:local": "wrangler d1 execute controle-ativos-ti --local --file=schema.sql",
+    "db:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=schema.sql",
+    "backup": "wrangler d1 export controle-ativos-ti --remote --output=backup.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^4.157.0"
+  }
+}

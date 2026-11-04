@@ -1,0 +1,8 @@
+node_modules/
+.wrangler/
+.dev.vars
+backup*.sql
+.DS_Store
+Thumbs.db
+
+bkp_schema.sql
