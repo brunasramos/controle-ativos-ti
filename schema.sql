@@ -350,6 +350,8 @@ SELECT m.*,
        fo.nome AS filial, fd.nome AS filial_destino,
        u.nome AS usuario
   FROM (
+    -- O D1 aceita no máximo 5 partes num UNION: por isso 2 grupos de 4
+    SELECT * FROM (
     SELECT v.id AS referencia_id, v.equipamento_id, v.data_entrega AS data, 'Entrega' AS tipo,
            v.funcionario_id, v.filial_id, NULL AS filial_destino_id, v.obs_entrega AS observacoes, v.entregue_por AS usuario_id
       FROM vinculos v
@@ -362,7 +364,9 @@ SELECT m.*,
     UNION ALL
     SELECT t.id, t.equipamento_id, t.data_recebimento, 'Transferência recebida', t.funcionario_id, t.filial_origem_id, t.filial_destino_id, t.obs_recebimento, t.recebido_por
       FROM transferencias t WHERE t.status = 'recebida'
+    )
     UNION ALL
+    SELECT * FROM (
     SELECT t.id, t.equipamento_id, t.data_cancelamento, 'Transferência cancelada', t.funcionario_id, t.filial_origem_id, t.filial_destino_id, t.motivo_cancelamento, t.cancelado_por
       FROM transferencias t WHERE t.status = 'cancelada'
     UNION ALL
@@ -374,6 +378,7 @@ SELECT m.*,
     UNION ALL
     SELECT eq.id, eq.id, eq.baixa_data, 'Baixa patrimonial', NULL, eq.filial_id, NULL, eq.baixa_motivo, eq.baixa_por
       FROM equipamentos eq WHERE eq.status = 'baixado'
+    )
   ) m
   JOIN equipamentos e ON e.id = m.equipamento_id
   JOIN categorias c   ON c.id = e.categoria_id

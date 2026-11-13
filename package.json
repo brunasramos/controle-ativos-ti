@@ -9,6 +9,8 @@
     "db:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=schema.sql",
     "migrar:local": "wrangler d1 execute controle-ativos-ti --local --file=migracoes/002_login_equipamento.sql",
     "migrar:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=migracoes/002_login_equipamento.sql",
+    "migrar3:local": "wrangler d1 execute controle-ativos-ti --local --file=migracoes/003_view_movimentacoes.sql",
+    "migrar3:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=migracoes/003_view_movimentacoes.sql",
     "backup": "wrangler d1 export controle-ativos-ti --remote --output=backup.sql"
   },
   "devDependencies": {
