@@ -1,5 +1,5 @@
 // Cadastros: filiais, categorias, funcionários, equipamentos e linhas
-import { falha, um, todos, stmt, uuid, agora, auditoria, txt, CONSERVACOES } from './util.js';
+import { falha, um, todos, stmt, uuid, agora, auditoria, txt, CONSERVACOES, semSenha } from './util.js';
 
 const bool = (v) => (v === true || v === 1 || v === '1' || v === 'true' || v === 'on' ? 1 : 0);
 const digitos = (v) => { const s = txt(v); return s ? s.replace(/\D/g, '') || null : null; };
@@ -46,7 +46,8 @@ export const CADASTROS = {
     rotulo: 'equipamento', view: 'vw_equipamentos', ordem: 'patrimonio',
     campos: {
       patrimonio: txt, categoria_id: txt, descricao: txt, fabricante: txt, numero_serie: txt, imei: digitos,
-      numero_telefone: txt, operadora: txt, data_aquisicao: data, nota_fiscal: txt, valor_aquisicao: valor,
+      numero_telefone: txt, operadora: txt, login_usuario: txt, login_senha: (v) => (v === undefined || v === null || v === '' ? null : String(v)),
+      data_aquisicao: data, nota_fiscal: txt, valor_aquisicao: valor,
       conservacao: txt, observacoes: txt,
     },
     somenteCriacao: { filial_id: txt },
@@ -54,7 +55,7 @@ export const CADASTROS = {
     obrigatoriosCriacao: { filial_id: 'Filial' },
     padroes: { conservacao: 'bom' },
     filtros: { status: 'status', filial_id: 'filial_id', categoria_id: 'categoria_id', funcionario_id: 'funcionario_id' },
-    busca: ['patrimonio', 'descricao', 'fabricante', 'numero_serie', 'imei', 'funcionario', 'numero_telefone'],
+    busca: ['patrimonio', 'descricao', 'fabricante', 'numero_serie', 'imei', 'funcionario', 'numero_telefone', 'login_usuario'],
   },
   linhas: {
     rotulo: 'linha', view: 'vw_linhas', ordem: 'numero',
@@ -141,7 +142,8 @@ export async function listar(ctx, nome) {
     cfg.busca.forEach(() => p.push(`%${q.busca.trim()}%`));
   }
   const sql = `SELECT * FROM ${cfg.view} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${cfg.ordem} COLLATE NOCASE LIMIT 5000`;
-  return todos(ctx.db, sql, ...p);
+  const linhas = await todos(ctx.db, sql, ...p);
+  return nome === 'equipamentos' ? linhas.map(semSenha) : linhas;
 }
 
 export async function criar(ctx, nome) {
@@ -159,7 +161,7 @@ export async function criar(ctx, nome) {
     stmt(ctx.db, `INSERT INTO ${nome} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`, ...cols.map((k) => dados[k])),
     auditoria(ctx.db, ctx.usuario, nome, dados.id, 'INSERT', null, dados),
   ]);
-  return um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, dados.id);
+  return semSenha(await um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, dados.id));
 }
 
 export async function atualizar(ctx, nome) {
@@ -171,7 +173,7 @@ export async function atualizar(ctx, nome) {
     if (k in dados && dados[k] === null) falha(400, `O campo ${r} é obrigatório.`);
   }
   await validar(ctx, nome, dados, antigo);
-  if (!Object.keys(dados).length) return um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, antigo.id);
+  if (!Object.keys(dados).length) return semSenha(await um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, antigo.id));
 
   dados.atualizado_em = agora();
   if (nome === 'linhas') dados.alterado_por = ctx.usuario.id;
@@ -180,7 +182,7 @@ export async function atualizar(ctx, nome) {
     stmt(ctx.db, `UPDATE ${nome} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map((k) => dados[k]), antigo.id),
     auditoria(ctx.db, ctx.usuario, nome, antigo.id, 'UPDATE', antigo, { ...antigo, ...dados }),
   ]);
-  return um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, antigo.id);
+  return semSenha(await um(ctx.db, `SELECT * FROM ${cfg.view} WHERE id = ?`, antigo.id));
 }
 
 export async function excluir(ctx, nome) {

@@ -129,6 +129,16 @@ git push
 
 A Cloudflare publica a nova versão sozinha em cerca de 1 minuto.
 
+## Atualizações do banco
+
+Quando uma atualização trouxer um arquivo novo na pasta `migracoes/`, rode o comando dela **uma vez só** (se o seu banco já existia antes da atualização):
+
+| Atualização | O que muda | Comandos |
+|---|---|---|
+| 002 | E-mail/login e senha no cadastro do equipamento; telefone e e-mail no termo | `npm run migrar:local` e `npm run migrar:remoto` |
+
+Quem instalar do zero não precisa rodar: o `schema.sql` já vem atualizado.
+
 ## Backup
 
 ```bash

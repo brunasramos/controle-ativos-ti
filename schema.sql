@@ -78,6 +78,8 @@ CREATE TABLE equipamentos (
   imei             TEXT CHECK (imei IS NULL OR (length(imei) = 15 AND imei NOT GLOB '*[^0-9]*')),
   numero_telefone  TEXT,
   operadora        TEXT,
+  login_usuario    TEXT,   -- e-mail ou login da conta configurada no equipamento
+  login_senha      TEXT,   -- senha dessa conta (visível só para Administrador e TI)
   data_aquisicao   TEXT,
   nota_fiscal      TEXT,
   valor_aquisicao  REAL CHECK (valor_aquisicao IS NULL OR valor_aquisicao >= 0),
@@ -312,6 +314,8 @@ SELECT f.*, fi.nome AS filial, fi.codigo AS filial_codigo,
 CREATE VIEW vw_vinculos AS
 SELECT v.*,
        e.patrimonio, e.descricao AS equipamento, e.fabricante, e.numero_serie, e.imei,
+       e.numero_telefone, e.login_usuario,
+       (SELECT group_concat(l.numero, ', ') FROM linhas l WHERE l.aparelho_id = e.id AND l.status <> 'cancelada') AS linhas_numeros,
        c.nome AS categoria,
        f.matricula, f.nome AS funcionario, f.cpf, f.cargo, f.departamento, f.status AS funcionario_status,
        fi.nome AS filial,
@@ -346,8 +350,7 @@ SELECT m.*,
        fo.nome AS filial, fd.nome AS filial_destino,
        u.nome AS usuario
   FROM (
-    SELECT * FROM (
-SELECT v.id AS referencia_id, v.equipamento_id, v.data_entrega AS data, 'Entrega' AS tipo,
+    SELECT v.id AS referencia_id, v.equipamento_id, v.data_entrega AS data, 'Entrega' AS tipo,
            v.funcionario_id, v.filial_id, NULL AS filial_destino_id, v.obs_entrega AS observacoes, v.entregue_por AS usuario_id
       FROM vinculos v
     UNION ALL
@@ -359,9 +362,7 @@ SELECT v.id AS referencia_id, v.equipamento_id, v.data_entrega AS data, 'Entrega
     UNION ALL
     SELECT t.id, t.equipamento_id, t.data_recebimento, 'Transferência recebida', t.funcionario_id, t.filial_origem_id, t.filial_destino_id, t.obs_recebimento, t.recebido_por
       FROM transferencias t WHERE t.status = 'recebida'
-    )
     UNION ALL
-    SELECT * FROM (
     SELECT t.id, t.equipamento_id, t.data_cancelamento, 'Transferência cancelada', t.funcionario_id, t.filial_origem_id, t.filial_destino_id, t.motivo_cancelamento, t.cancelado_por
       FROM transferencias t WHERE t.status = 'cancelada'
     UNION ALL
@@ -373,7 +374,6 @@ SELECT v.id AS referencia_id, v.equipamento_id, v.data_entrega AS data, 'Entrega
     UNION ALL
     SELECT eq.id, eq.id, eq.baixa_data, 'Baixa patrimonial', NULL, eq.filial_id, NULL, eq.baixa_motivo, eq.baixa_por
       FROM equipamentos eq WHERE eq.status = 'baixado'
-    )
   ) m
   JOIN equipamentos e ON e.id = m.equipamento_id
   JOIN categorias c   ON c.id = e.categoria_id

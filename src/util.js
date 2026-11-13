@@ -67,8 +67,8 @@ export function exigirConservacao(c) {
 
 // ---- Auditoria: quem, quando, o que era e o que ficou ----
 export function auditoria(db, usuario, tabela, registroId, operacao, antes, depois) {
-  let a = antes ?? null;
-  let d = depois ?? null;
+  let a = antes ? { ...antes } : null;
+  let d = depois ? { ...depois } : null;
   if (operacao === 'UPDATE' && antes && depois) {
     a = {};
     d = {};
@@ -80,7 +80,12 @@ export function auditoria(db, usuario, tabela, registroId, operacao, antes, depo
       }
     }
   }
-  for (const obj of [a, d]) if (obj) { delete obj.senha_hash; delete obj.salt; }
+  for (const [obj, rotulo] of [[a, '(senha anterior)'], [d, operacao === 'UPDATE' ? '(nova senha)' : '(senha registrada)']]) {
+    if (!obj) continue;
+    delete obj.senha_hash;
+    delete obj.salt;
+    if ('login_senha' in obj) obj.login_senha = obj.login_senha ? rotulo : null;
+  }
   return stmt(
     db,
     `INSERT INTO auditoria (tabela, registro_id, operacao, usuario_id, usuario_nome, dados_anteriores, dados_novos)
@@ -114,4 +119,13 @@ export function traduzirErro(msg = '') {
   if (/FOREIGN KEY/i.test(m)) return 'Este registro está ligado a outros cadastros e não pode ser removido.';
   if (/CHECK constraint/i.test(m)) return 'Os dados não atendem às regras do sistema. Confira os campos e tente novamente.';
   return m || 'Erro inesperado.';
+}
+
+// A senha da conta do equipamento só aparece para Administrador e TI, e só na ficha
+export function semSenha(linha) {
+  if (linha && 'login_senha' in linha) {
+    const { login_senha, ...resto } = linha;
+    return { ...resto, tem_senha: login_senha ? 1 : 0 };
+  }
+  return linha;
 }

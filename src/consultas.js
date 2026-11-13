@@ -1,5 +1,5 @@
 // Consultas: telas de detalhe, painel, históricos e relatórios
-import { falha, um, todos, stmt, auditoria } from './util.js';
+import { falha, um, todos, stmt, auditoria, semSenha } from './util.js';
 
 export async function detalheEquipamento(ctx) {
   const db = ctx.db;
@@ -13,7 +13,8 @@ export async function detalheEquipamento(ctx) {
     um(db, "SELECT * FROM vw_transferencias WHERE equipamento_id = ? AND status = 'em_transito'", id),
     um(db, 'SELECT * FROM manutencoes WHERE equipamento_id = ? AND data_retorno IS NULL', id),
   ]);
-  return { equipamento, vinculos, movimentacoes, linhas, transferencia, manutencao };
+  const veSenha = ['admin', 'ti'].includes(ctx.usuario.perfil);
+  return { equipamento: veSenha ? equipamento : semSenha(equipamento), vinculos, movimentacoes, linhas, transferencia, manutencao };
 }
 
 export async function detalheFuncionario(ctx) {
@@ -35,7 +36,7 @@ export async function detalheFilial(ctx) {
   const filial = await um(db, 'SELECT * FROM vw_resumo_filial WHERE id = ?', id);
   if (!filial) falha(404, 'Filial não encontrada.');
   const [equipamentos, funcionarios, linhas] = await Promise.all([
-    todos(db, "SELECT * FROM vw_equipamentos WHERE filial_id = ? AND status <> 'baixado' ORDER BY patrimonio", id),
+    todos(db, "SELECT * FROM vw_equipamentos WHERE filial_id = ? AND status <> 'baixado' ORDER BY patrimonio", id).then((l) => l.map(semSenha)),
     todos(db, "SELECT * FROM vw_funcionarios WHERE filial_id = ? AND status = 'ativo' ORDER BY nome", id),
     todos(db, "SELECT * FROM vw_linhas WHERE filial_id = ? AND status <> 'cancelada' ORDER BY numero", id),
   ]);

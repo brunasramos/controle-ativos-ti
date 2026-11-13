@@ -4,5 +4,3 @@ node_modules/
 backup*.sql
 .DS_Store
 Thumbs.db
-
-bkp_schema.sql

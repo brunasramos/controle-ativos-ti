@@ -1,7 +1,7 @@
 // Movimentações. Cada operação grava tudo de uma vez (db.batch = transação):
 // ou tudo é salvo, ou nada é salvo.
 import {
-  falha, um, todos, stmt, uuid, agora, auditoria, txt, dataOuAgora, exigirConservacao, ROTULO_STATUS,
+  falha, um, todos, stmt, uuid, agora, auditoria, txt, dataOuAgora, exigirConservacao, ROTULO_STATUS, semSenha,
 } from './util.js';
 
 async function carregarEquipamento(db, id) {
@@ -287,7 +287,7 @@ export async function baixar(ctx) {
     stmt(db, 'UPDATE linhas SET aparelho_id = NULL, alterado_por = ?, atualizado_em = ? WHERE aparelho_id = ?', ctx.usuario.id, quando, e.id),
     auditoria(db, ctx.usuario, 'equipamentos', e.id, 'UPDATE', e, depois),
   ]);
-  return um(db, 'SELECT * FROM vw_equipamentos WHERE id = ?', e.id);
+  return semSenha(await um(db, 'SELECT * FROM vw_equipamentos WHERE id = ?', e.id));
 }
 
 // ---------------------------------------------------------------------

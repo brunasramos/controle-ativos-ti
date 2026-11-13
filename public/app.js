@@ -387,15 +387,24 @@ function gerarTermo(func, itens) {
 
   doc.autoTable({
     startY: y,
-    head: [['Patrimônio', 'Equipamento', 'Série / IMEI', 'Conservação', 'Entrega']],
-    body: itens.map((i) => [
-      i.patrimonio,
-      `${i.equipamento || i.descricao || ''}${i.categoria ? ` (${i.categoria})` : ''}`,
-      [i.numero_serie && `S/N ${i.numero_serie}`, i.imei && `IMEI ${i.imei}`].filter(Boolean).join('\n') || '-',
-      CONSERVACAO[i.conservacao_entrega] || '',
-      fmtData(i.data_entrega),
-    ]),
+    head: [['Patrimônio', 'Equipamento', 'Identificação', 'Conservação', 'Entrega']],
+    body: itens.map((i) => {
+      const telefones = [...new Set([i.numero_telefone, ...(i.linhas_numeros || '').split(', ')].filter(Boolean))];
+      return [
+        i.patrimonio,
+        `${i.equipamento || i.descricao || ''}${i.categoria ? ` (${i.categoria})` : ''}`,
+        [
+          i.numero_serie && `S/N: ${i.numero_serie}`,
+          i.imei && `IMEI: ${i.imei}`,
+          telefones.length && `Telefone: ${telefones.join(', ')}`,
+          i.login_usuario && `E-mail: ${i.login_usuario}`,
+        ].filter(Boolean).join('\n') || '-',
+        CONSERVACAO[i.conservacao_entrega] || '',
+        fmtData(i.data_entrega),
+      ];
+    }),
     styles: { fontSize: 8.5, cellPadding: 1.8 }, headStyles: { fillColor: [38, 49, 61] },
+    columnStyles: { 2: { cellWidth: 62 } },
   });
   y = doc.lastAutoTable.finalY + 8;
 
@@ -688,6 +697,8 @@ function formEquipamento(e = null) {
     { nome: 'imei', rotulo: 'IMEI', ajuda: 'Para celulares: 15 dígitos.', attrs: 'inputmode="numeric"' },
     { nome: 'numero_telefone', rotulo: 'Número do telefone' },
     { nome: 'operadora', rotulo: 'Operadora' },
+    { nome: 'login_usuario', rotulo: 'E-mail / login da conta', attrs: 'autocomplete="off"', ajuda: 'Conta configurada no equipamento (Google, Microsoft, e-mail corporativo…).' },
+    { nome: 'login_senha', rotulo: 'Senha da conta', tipo: 'password', attrs: 'autocomplete="new-password"', ajuda: 'Visível só para Administrador e TI.' },
     { nome: 'data_aquisicao', rotulo: 'Data de aquisição', tipo: 'date' },
     { nome: 'nota_fiscal', rotulo: 'Nota fiscal' },
     { nome: 'valor_aquisicao', rotulo: 'Valor de aquisição (R$)', tipo: 'number', attrs: 'step="0.01" min="0"' },
@@ -879,7 +890,7 @@ async function paginaEquipamentos(el, _p, params) {
     <div id="lista"></div>`;
   await montarLista($('#lista', el), {
     filtros: [
-      { nome: 'busca', tipo: 'busca', rotulo: 'Buscar', placeholder: 'Patrimônio, modelo, série, IMEI, responsável…' },
+      { nome: 'busca', tipo: 'busca', rotulo: 'Buscar', placeholder: 'Patrimônio, modelo, série, IMEI, e-mail, responsável…' },
       { nome: 'categoria_id', rotulo: 'Categoria', todos: 'Todas', opcoes: opcCategorias(false) },
       { nome: 'filial_id', rotulo: 'Filial', todos: 'Todas', opcoes: opcFiliais(false) },
       { nome: 'status', rotulo: 'Situação', todos: 'Todas (menos baixados)', opcoes: opcMapa(STATUS) },
@@ -936,7 +947,10 @@ async function paginaEquipamento(el, [id]) {
       ])}</section>
       <section class="bloco"><h2>Cadastro</h2>${dados([
         ['Categoria', e.categoria], ['Fabricante', e.fabricante], ['Nº de série', e.numero_serie], ['IMEI', e.imei],
-        ['Telefone', e.numero_telefone], ['Operadora', e.operadora], ['Aquisição', fmtData(e.data_aquisicao)],
+        ['Telefone', e.numero_telefone], ['Operadora', e.operadora],
+        ['E-mail / login', e.login_usuario],
+        pode() && ['Senha', e.login_senha ? `<span id="senhaEquip" data-oculta="1">••••••••</span> <button class="btn btn-sm" type="button" data-btn="verSenha">Mostrar</button> <button class="btn btn-sm" type="button" data-btn="copiarSenha">Copiar</button>` : '—', true],
+        ['Aquisição', fmtData(e.data_aquisicao)],
         ['Nota fiscal', e.nota_fiscal], ['Valor', fmtMoeda(e.valor_aquisicao)], ['Observações', e.observacoes],
       ])}</section>
     </div>
@@ -988,6 +1002,17 @@ async function paginaEquipamento(el, [id]) {
     editar: () => formEquipamento(e),
     baixa: () => acaoBaixa(e),
     assinatura: () => alternarTermo(e.vinculo_id, !e.termo_assinado),
+    verSenha: () => {
+      const span = $('#senhaEquip', el);
+      const btn = $('[data-btn="verSenha"]', el);
+      const oculta = span.dataset.oculta === '1';
+      span.textContent = oculta ? e.login_senha : '••••••••';
+      span.dataset.oculta = oculta ? '0' : '1';
+      btn.textContent = oculta ? 'Ocultar' : 'Mostrar';
+    },
+    copiarSenha: async () => {
+      try { await navigator.clipboard.writeText(e.login_senha); toast('Senha copiada.'); } catch { toast('Não foi possível copiar. Use "Mostrar".', 'erro'); }
+    },
   });
 }
 
@@ -1457,7 +1482,7 @@ async function paginaRelatorios(el) {
       titulo: 'Inventário geral (inclui baixados)',
       filtros: [busca, optFil, optCat, { nome: 'status', rotulo: 'Situação', opcoes: opcMapa(STATUS) }],
       carregar: (v) => api('GET', '/equipamentos' + qs({ ...v, incluir_baixados: '1' })),
-      colunas: [COL.patrimonio, COL.categoria, COL.descricao, COL.fabricante, COL.serie, { titulo: 'IMEI', campo: 'imei' }, COL.filial, COL.responsavel, COL.status, COL.conservacao,
+      colunas: [COL.patrimonio, COL.categoria, COL.descricao, COL.fabricante, COL.serie, { titulo: 'IMEI', campo: 'imei' }, { titulo: 'Telefone', campo: 'numero_telefone' }, { titulo: 'E-mail / login', campo: 'login_usuario' }, COL.filial, COL.responsavel, COL.status, COL.conservacao,
         { titulo: 'Aquisição', texto: (e) => fmtData(e.data_aquisicao) }, { titulo: 'Nota fiscal', campo: 'nota_fiscal' }, { titulo: 'Valor', texto: (e) => (e.valor_aquisicao == null ? '' : fmtMoeda(e.valor_aquisicao)) }],
     },
   };
