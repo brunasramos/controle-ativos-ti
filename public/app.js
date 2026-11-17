@@ -1608,7 +1608,7 @@ function formUsuario(u = null) {
   const campos = [
     { nome: 'nome', rotulo: 'Nome', obrigatorio: true, largo: true },
     ...(u ? [] : [{ nome: 'email', rotulo: 'E-mail', tipo: 'email', obrigatorio: true, largo: true }]),
-    { nome: 'perfil', rotulo: 'Perfil', tipo: 'select', vazio: false, opcoes: opcMapa(PERFIS), padrao: 'consulta', ajuda: 'Consulta só visualiza. TI cadastra e movimenta. Administrador faz tudo.' },
+    { nome: 'perfil', rotulo: 'Perfil', tipo: 'select', vazio: false, opcoes: opcMapa(PERFIS), padrao: 'consulta', ajuda: 'Consulta só visualiza. TI cadastra e movimenta (sem acesso às Configurações). Administrador faz tudo.' },
     { nome: 'senha', rotulo: u ? 'Nova senha (opcional)' : 'Senha inicial', tipo: 'password', obrigatorio: !u, attrs: 'autocomplete="new-password" minlength="8"', ajuda: 'Mínimo de 8 caracteres.' },
     ...(u ? [{ nome: 'ativo', rotulo: 'Usuário ativo (pode entrar no sistema)', tipo: 'checkbox', largo: true }] : []),
   ];
@@ -1676,7 +1676,7 @@ async function navegar() {
     conteudo.replaceChildren(el);
     el.innerHTML = '<div class="carregando">Carregando…</div>';
     try {
-      if (padrao === '/configuracoes' && !pode()) throw new Error('Seu perfil não tem acesso às configurações.');
+      if (padrao === '/configuracoes' && !ehAdmin()) throw new Error('Seu perfil não tem acesso às configurações.');
       await fn(el, args, params);
     } catch (e) {
       el.innerHTML = `<div class="vazio">${esc(e.message)}</div>`;
@@ -1756,7 +1756,7 @@ async function montarApp() {
         <div class="marca"><div class="marca-icone" aria-hidden="true"></div><div><strong>Ativos de TI</strong><span>Controle de equipamentos</span></div></div>
         <nav class="menu" aria-label="Menu principal">
           ${MENU.map(([h, t]) => `<a href="#${h}">${esc(t)}${h === '/pendencias' ? ' <span class="contador" id="contadorPendencias" hidden></span>' : ''}</a>`).join('')}
-          ${pode() ? '<div class="menu-sep"></div><a href="#/configuracoes">Configurações</a>' : ''}
+          ${ehAdmin() ? '<div class="menu-sep"></div><a href="#/configuracoes">Configurações</a>' : ''}
         </nav>
         <div class="conta"><strong>${esc(u.nome)}</strong>${esc(PERFIS[u.perfil])}
           <div class="acoes-conta"><button type="button" id="trocarSenha">Trocar senha</button><button type="button" id="sair">Sair</button></div>

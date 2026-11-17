@@ -26,7 +26,7 @@ const ROTAS = [
   R('GET', '/transferencias', 'leitura', Q.transferencias),
   R('GET', '/vinculos', 'leitura', Q.vinculos),
   R('PUT', '/vinculos/:id/termo', 'edicao', Q.marcarTermo),
-  R('GET', '/auditoria', 'edicao', Q.listarAuditoria),
+  R('GET', '/auditoria', 'admin', Q.listarAuditoria),
 
   R('GET', '/equipamentos/:id', 'leitura', Q.detalheEquipamento),
   R('GET', '/funcionarios/:id', 'leitura', Q.detalheFuncionario),
@@ -48,8 +48,10 @@ const ROTAS = [
 
 for (const nome of Object.keys(C.CADASTROS)) {
   ROTAS.push(R('GET', `/${nome}`, 'leitura', (ctx) => C.listar(ctx, nome)));
-  ROTAS.push(R('POST', `/${nome}`, 'edicao', (ctx) => C.criar(ctx, nome)));
-  ROTAS.push(R('PUT', `/${nome}/:id`, 'edicao', (ctx) => C.atualizar(ctx, nome)));
+  // Categorias só são mantidas em Configurações, que é exclusiva do administrador.
+  const acessoEdicao = nome === 'categorias' ? 'admin' : 'edicao';
+  ROTAS.push(R('POST', `/${nome}`, acessoEdicao, (ctx) => C.criar(ctx, nome)));
+  ROTAS.push(R('PUT', `/${nome}/:id`, acessoEdicao, (ctx) => C.atualizar(ctx, nome)));
   ROTAS.push(R('DELETE', `/${nome}/:id`, 'admin', (ctx) => C.excluir(ctx, nome)));
 }
 
