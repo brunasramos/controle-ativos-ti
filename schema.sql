@@ -46,7 +46,8 @@ CREATE TABLE categorias (
   nome           TEXT NOT NULL UNIQUE COLLATE NOCASE,
   usa_imei       INTEGER NOT NULL DEFAULT 0 CHECK (usa_imei IN (0,1)),
   usa_linha      INTEGER NOT NULL DEFAULT 0 CHECK (usa_linha IN (0,1)),
-  ativa          INTEGER NOT NULL DEFAULT 1 CHECK (ativa IN (0,1)),
+  usa_vpn        INTEGER NOT NULL DEFAULT 0 CHECK (usa_vpn IN (0,1)),
+  ativa         INTEGER NOT NULL DEFAULT 1 CHECK (ativa IN (0,1)),
   criado_em      TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   atualizado_em  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
@@ -80,6 +81,7 @@ CREATE TABLE equipamentos (
   operadora        TEXT,
   login_usuario    TEXT,   -- e-mail ou login da conta configurada no equipamento
   login_senha      TEXT,   -- senha dessa conta (visível só para Administrador e TI)
+  vpn_instalada    INTEGER CHECK (vpn_instalada IS NULL OR vpn_instalada IN (0,1)),  -- só nas categorias que usam VPN
   data_aquisicao   TEXT,
   nota_fiscal      TEXT,
   valor_aquisicao  REAL CHECK (valor_aquisicao IS NULL OR valor_aquisicao >= 0),
@@ -459,13 +461,13 @@ SELECT c.*,
 -- ---------------------------------------------------------------------
 -- DADOS INICIAIS
 -- ---------------------------------------------------------------------
-INSERT INTO categorias (id, nome, usa_imei, usa_linha) VALUES
-  (lower(hex(randomblob(16))), 'Celular corporativo', 1, 1),
-  (lower(hex(randomblob(16))), 'Notebook',            0, 0),
-  (lower(hex(randomblob(16))), 'Chip de celular',     0, 1),
-  (lower(hex(randomblob(16))), 'Monitor',             0, 0),
-  (lower(hex(randomblob(16))), 'Teclado',             0, 0),
-  (lower(hex(randomblob(16))), 'Mouse',               0, 0),
-  (lower(hex(randomblob(16))), 'Headset',             0, 0),
-  (lower(hex(randomblob(16))), 'Carregador / Fonte',  0, 0),
-  (lower(hex(randomblob(16))), 'Outros',              0, 0);
+INSERT INTO categorias (id, nome, usa_imei, usa_linha, usa_vpn) VALUES
+  (lower(hex(randomblob(16))), 'Celular corporativo', 1, 1, 1),
+  (lower(hex(randomblob(16))), 'Notebook',            0, 0, 1),
+  (lower(hex(randomblob(16))), 'Chip de celular',     0, 1, 0),
+  (lower(hex(randomblob(16))), 'Monitor',             0, 0, 0),
+  (lower(hex(randomblob(16))), 'Teclado',             0, 0, 0),
+  (lower(hex(randomblob(16))), 'Mouse',               0, 0, 0),
+  (lower(hex(randomblob(16))), 'Headset',             0, 0, 0),
+  (lower(hex(randomblob(16))), 'Carregador / Fonte',  0, 0, 0),
+  (lower(hex(randomblob(16))), 'Outros',              0, 0, 0);

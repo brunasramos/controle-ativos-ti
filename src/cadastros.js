@@ -2,6 +2,8 @@
 import { falha, um, todos, stmt, uuid, agora, auditoria, txt, CONSERVACOES, semSenha } from './util.js';
 
 const bool = (v) => (v === true || v === 1 || v === '1' || v === 'true' || v === 'on' ? 1 : 0);
+// Sim/Não opcional: vazio vira null
+const simNao = (v) => (v === undefined || v === null || v === '' ? null : bool(v));
 const digitos = (v) => { const s = txt(v); return s ? s.replace(/\D/g, '') || null : null; };
 const uf = (v) => { const s = txt(v); return s ? s.toUpperCase().slice(0, 2) : null; };
 const data = (v) => {
@@ -30,9 +32,9 @@ export const CADASTROS = {
   },
   categorias: {
     rotulo: 'categoria', view: 'vw_resumo_categoria', ordem: 'nome',
-    campos: { nome: txt, usa_imei: bool, usa_linha: bool, ativa: bool },
+    campos: { nome: txt, usa_imei: bool, usa_linha: bool, usa_vpn: bool, ativa: bool },
     obrigatorios: { nome: 'Nome' },
-    padroes: { ativa: 1, usa_imei: 0, usa_linha: 0 },
+    padroes: { ativa: 1, usa_imei: 0, usa_linha: 0, usa_vpn: 0 },
     filtros: { ativa: 'ativa' },
   },
   funcionarios: {
@@ -47,6 +49,7 @@ export const CADASTROS = {
     campos: {
       patrimonio: txt, categoria_id: txt, descricao: txt, fabricante: txt, numero_serie: txt, imei: digitos,
       numero_telefone: txt, operadora: txt, login_usuario: txt, login_senha: (v) => (v === undefined || v === null || v === '' ? null : String(v)),
+      vpn_instalada: simNao,
       data_aquisicao: data, nota_fiscal: txt, valor_aquisicao: valor,
       conservacao: txt, observacoes: txt,
     },
@@ -54,7 +57,7 @@ export const CADASTROS = {
     obrigatorios: { patrimonio: 'Patrimônio', categoria_id: 'Categoria', descricao: 'Descrição/modelo' },
     obrigatoriosCriacao: { filial_id: 'Filial' },
     padroes: { conservacao: 'bom' },
-    filtros: { status: 'status', filial_id: 'filial_id', categoria_id: 'categoria_id', funcionario_id: 'funcionario_id' },
+    filtros: { status: 'status', filial_id: 'filial_id', categoria_id: 'categoria_id', funcionario_id: 'funcionario_id', vpn_instalada: 'vpn_instalada' },
     busca: ['patrimonio', 'descricao', 'fabricante', 'numero_serie', 'imei', 'funcionario', 'numero_telefone', 'login_usuario'],
   },
   linhas: {
@@ -93,6 +96,11 @@ async function validar(ctx, nome, dados, antigo) {
       const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
       if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
     }
+    // VPN só vale para categorias marcadas com "Usa VPN" (celular, notebook…)
+    const cat = await um(db, 'SELECT usa_vpn FROM categorias WHERE id = ?', final.categoria_id);
+    if (!cat) falha(400, 'Categoria não encontrada.');
+    if (cat.usa_vpn) { if (final.vpn_instalada === null || final.vpn_instalada === undefined) dados.vpn_instalada = 0; }
+    else if (final.vpn_instalada !== null && final.vpn_instalada !== undefined) dados.vpn_instalada = null;
   }
 
   if (nome === 'funcionarios') {

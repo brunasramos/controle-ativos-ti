@@ -711,6 +711,7 @@ function formEquipamento(e = null) {
     { nome: 'operadora', rotulo: 'Operadora' },
     { nome: 'login_usuario', rotulo: 'E-mail / login da conta', attrs: 'autocomplete="off"', ajuda: 'Conta configurada no equipamento (Google, Microsoft, e-mail corporativo…).' },
     { nome: 'login_senha', rotulo: 'Senha da conta', tipo: 'password', attrs: 'autocomplete="new-password"', ajuda: 'Visível só para Administrador e TI.' },
+    { nome: 'vpn_instalada', rotulo: 'VPN já está instalada?', tipo: 'select', vazio: false, opcoes: [{ valor: '0', texto: 'Não' }, { valor: '1', texto: 'Sim' }], padrao: '0' },
     { nome: 'data_aquisicao', rotulo: 'Data de aquisição', tipo: 'date' },
     { nome: 'nota_fiscal', rotulo: 'Nota fiscal' },
     { nome: 'valor_aquisicao', rotulo: 'Valor de aquisição (R$)', tipo: 'number', attrs: 'step="0.01" min="0"' },
@@ -718,7 +719,7 @@ function formEquipamento(e = null) {
   ];
   if (novo) campos.push({ nome: 'filial_id', rotulo: 'Filial onde está', tipo: 'select', obrigatorio: true, opcoes: opcFiliais(true) });
   campos.push({ nome: 'observacoes', rotulo: 'Observações', tipo: 'textarea', largo: true });
-  return formulario({
+  const aberto = formulario({
     titulo: novo ? 'Cadastrar equipamento' : `Editar ${e.patrimonio}`,
     intro: novo ? '<p class="modal-intro">O equipamento entra como disponível na filial escolhida. Para entregar a alguém, use "Entregar" na ficha dele.</p>'
       : '<p class="modal-intro">Situação, filial e responsável mudam apenas pelas movimentações (entrega, devolução, transferência).</p>',
@@ -730,7 +731,19 @@ function formEquipamento(e = null) {
       return r;
     },
   });
+  // A pergunta da VPN só aparece nas categorias marcadas com "Usa VPN"
+  const selCat = $('#f_categoria_id');
+  const campoVpn = $('#f_vpn_instalada')?.closest('.campo');
+  if (selCat && campoVpn) {
+    const ajustar = () => { campoVpn.hidden = !categoriaUsaVpn(selCat.value); };
+    selCat.addEventListener('change', ajustar);
+    ajustar();
+  }
+  return aberto;
 }
+
+const categoriaUsaVpn = (id) => !!estado.categorias.find((c) => c.id === id)?.usa_vpn;
+const textoVpn = (v) => (v === 1 ? 'Instalada' : v === 0 ? 'Não instalada' : '—');
 
 function formFuncionario(f = null) {
   const novo = !f;
@@ -907,10 +920,11 @@ async function paginaEquipamentos(el, _p, params) {
       { nome: 'filial_id', rotulo: 'Filial', todos: 'Todas', opcoes: opcFiliais(false) },
       { nome: 'status', rotulo: 'Situação', todos: 'Todas (menos baixados)', opcoes: opcMapa(STATUS) },
       { nome: 'sem_responsavel', rotulo: 'Responsável', todos: 'Qualquer', opcoes: [{ valor: '1', texto: 'Sem responsável' }] },
+      { nome: 'vpn_instalada', rotulo: 'VPN', todos: 'Qualquer', opcoes: [{ valor: '1', texto: 'Instalada' }, { valor: '0', texto: 'Não instalada' }] },
     ],
     valores: params,
     carregar: (v) => api('GET', '/equipamentos' + qs(v)),
-    colunas: COLS_EQUIP,
+    colunas: [...COLS_EQUIP, { titulo: 'VPN', texto: (l) => textoVpn(l.vpn_instalada) }],
     aoClicar: (l) => ir(`#/equipamentos/${l.id}`),
     tituloExport: 'Equipamentos',
     vazio: 'Nenhum equipamento encontrado com esses filtros.',
@@ -962,6 +976,7 @@ async function paginaEquipamento(el, [id]) {
         ['Categoria', e.categoria], ['Fabricante', e.fabricante], ['Nº de série', e.numero_serie], ['IMEI', e.imei],
         ['Telefone', e.numero_telefone], ['Operadora', e.operadora],
         ['E-mail / login', e.login_usuario],
+        (categoriaUsaVpn(e.categoria_id) || e.vpn_instalada !== null) && ['VPN', textoVpn(e.vpn_instalada)],
         pode() && ['Senha', e.login_senha ? `<span id="senhaEquip" data-oculta="1">••••••••</span> <button class="btn btn-sm" type="button" data-btn="verSenha">Mostrar</button> <button class="btn btn-sm" type="button" data-btn="copiarSenha">Copiar</button>` : '—', true],
         ['Aquisição', fmtData(e.data_aquisicao)],
         ['Nota fiscal', e.nota_fiscal], ['Valor', fmtMoeda(e.valor_aquisicao)], ['Observações', e.observacoes],
@@ -1536,6 +1551,7 @@ async function paginaConfiguracoes(el) {
             { titulo: 'Categoria', campo: 'nome' },
             { titulo: 'Tem IMEI', texto: (x) => (x.usa_imei ? 'Sim' : 'Não') },
             { titulo: 'Aceita linha', texto: (x) => (x.usa_linha ? 'Sim' : 'Não') },
+            { titulo: 'Usa VPN', texto: (x) => (x.usa_vpn ? 'Sim' : 'Não') },
             { titulo: 'Equipamentos', campo: 'total', classe: 'num' },
             { titulo: 'Situação', texto: (x) => (x.ativa ? 'Ativa' : 'Inativa') },
           ],
@@ -1608,6 +1624,7 @@ function formCategoria(cat = null) {
       { nome: 'nome', rotulo: 'Nome da categoria', obrigatorio: true, largo: true },
       { nome: 'usa_imei', rotulo: 'Tem IMEI (celulares)', tipo: 'checkbox', largo: true },
       { nome: 'usa_linha', rotulo: 'Pode receber linha telefônica', tipo: 'checkbox', largo: true },
+      { nome: 'usa_vpn', rotulo: 'Usa VPN (pergunta no cadastro se a VPN já está instalada)', tipo: 'checkbox', largo: true },
       { nome: 'ativa', rotulo: 'Categoria ativa', tipo: 'checkbox', padrao: true, largo: true },
     ],
     valores: cat || {},
