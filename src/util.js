@@ -123,9 +123,9 @@ export function traduzirErro(msg = '') {
 
 // A senha da conta do equipamento só aparece para Administrador e TI, e só na ficha
 export function semSenha(linha) {
-  if (linha && 'login_senha' in linha) {
-    const { login_senha, ...resto } = linha;
-    return { ...resto, tem_senha: login_senha ? 1 : 0 };
+  if (linha && ('login_senha' in linha || 'login_padrao' in linha)) {
+    const { login_senha, login_padrao, ...resto } = linha;
+    return { ...resto, tem_senha: login_senha ? 1 : 0, tem_padrao: login_padrao ? 1 : 0 };
   }
   return linha;
 }

@@ -81,6 +81,7 @@ CREATE TABLE equipamentos (
   operadora        TEXT,
   login_usuario    TEXT,   -- e-mail ou login da conta configurada no equipamento
   login_senha      TEXT,   -- senha dessa conta (visível só para Administrador e TI)
+  login_padrao     TEXT CHECK (login_padrao IS NULL OR (length(login_padrao) BETWEEN 4 AND 9 AND login_padrao NOT GLOB '*[^1-9]*')),  -- padrão de desbloqueio Android (pontos 1 a 9)
   vpn_instalada    INTEGER CHECK (vpn_instalada IS NULL OR vpn_instalada IN (0,1)),  -- só nas categorias que usam VPN
   data_aquisicao   TEXT,
   nota_fiscal      TEXT,

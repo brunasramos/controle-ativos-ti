@@ -49,6 +49,7 @@ export const CADASTROS = {
     campos: {
       patrimonio: txt, categoria_id: txt, descricao: txt, fabricante: txt, numero_serie: txt, imei: digitos,
       numero_telefone: txt, operadora: txt, login_usuario: txt, login_senha: (v) => (v === undefined || v === null || v === '' ? null : String(v)),
+      login_padrao: (v) => { const s = txt(v); return s ? s.replace(/[^1-9]/g, '') || null : null; },
       vpn_instalada: simNao,
       data_aquisicao: data, nota_fiscal: txt, valor_aquisicao: valor,
       conservacao: txt, observacoes: txt,
@@ -92,6 +93,9 @@ async function validar(ctx, nome, dados, antigo) {
   if (nome === 'equipamentos') {
     if (final.conservacao && !CONSERVACOES.includes(final.conservacao)) falha(400, 'Estado de conservação inválido.');
     if (dados.imei && dados.imei.length !== 15) falha(400, 'O IMEI deve ter 15 dígitos.');
+    if (dados.login_padrao && (dados.login_padrao.length < 4 || new Set(dados.login_padrao).size !== dados.login_padrao.length)) {
+      falha(400, 'O padrão de desbloqueio precisa ligar pelo menos 4 pontos, sem repetir.');
+    }
     if (!antigo) {
       const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
       if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');

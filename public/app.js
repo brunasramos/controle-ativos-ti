@@ -127,6 +127,13 @@ function campoHtml(c, valor) {
     const marcado = valor === undefined || valor === null ? c.padrao : valor;
     return `<label class="campo campo-check${largo}"><input type="checkbox" name="${c.nome}" ${marcado ? 'checked' : ''}> ${esc(c.rotulo)}</label>`;
   }
+  if (c.tipo === 'padrao') {
+    return `<div class="campo campo-padrao${largo}"><label>${esc(c.rotulo)}</label>
+      <input type="hidden" id="${id}" name="${c.nome}" value="${esc(v)}">
+      <div class="padrao-editor" data-padrao-editor="${id}">${svgPadrao(String(v))}</div>
+      <div class="padrao-rodape"><button type="button" class="btn btn-sm" data-padrao-limpar="${id}">Limpar desenho</button>
+      <small data-padrao-msg="${id}">${esc(c.ajuda || '')}</small></div></div>`;
+  }
   let input;
   if (c.tipo === 'select') {
     const vazio = c.vazio === false ? '' : `<option value="">${esc(c.vazio || 'Selecione…')}</option>`;
@@ -150,6 +157,7 @@ function formulario({ titulo, campos = [], valores = {}, textoBotao = 'Salvar', 
         <footer><button type="button" class="btn" data-fechar>Cancelar</button><button type="submit" class="btn ${classeBotao}">${esc(textoBotao)}</button></footer>
       </form>`;
     document.body.appendChild(fundo);
+    fundo.querySelectorAll('[data-padrao-editor]').forEach(ligarEditorPadrao);
     const form = $('form', fundo);
     const erroEl = $('.erro-form', fundo);
     const anterior = document.activeElement;
@@ -186,6 +194,101 @@ function formulario({ titulo, campos = [], valores = {}, textoBotao = 'Salvar', 
       }
     };
     setTimeout(() => (form.querySelector('.modal-corpo input, .modal-corpo select, .modal-corpo textarea') || $('button[type=submit]', form)).focus(), 30);
+  });
+}
+
+// ---------------------------------------------------------------------
+// Padrão de desbloqueio (Android): grade 3x3, pontos numerados de 1 a 9
+//   1 2 3
+//   4 5 6
+//   7 8 9
+// ---------------------------------------------------------------------
+const pontoPadrao = (n) => ({ x: 50 + ((n - 1) % 3) * 100, y: 50 + Math.floor((n - 1) / 3) * 100 });
+
+function svgPadrao(seq = '', extra = '') {
+  const usados = [...seq].map(Number).filter((n) => n >= 1 && n <= 9);
+  const pts = usados.map(pontoPadrao);
+  const linha = pts.length > 1 ? `<polyline points="${pts.map((p) => `${p.x},${p.y}`).join(' ')}" class="padrao-linha"/>` : '';
+  const pontos = [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => {
+    const p = pontoPadrao(n);
+    const ordem = usados.indexOf(n);
+    const marcado = ordem >= 0;
+    return `${ordem === 0 ? `<circle cx="${p.x}" cy="${p.y}" r="26" class="padrao-inicio"/>` : ''}
+      <circle cx="${p.x}" cy="${p.y}" r="${marcado ? 13 : 9}" class="padrao-ponto${marcado ? ' marcado' : ''}"/>
+      ${marcado ? `<text x="${p.x + 20}" y="${p.y - 18}" class="padrao-ordem">${ordem + 1}</text>` : ''}`;
+  }).join('');
+  return `<svg viewBox="0 0 300 300" class="padrao-svg" role="img" aria-label="${usados.length ? `Padrão de desbloqueio: ${usados.join(', ')}` : 'Padrão de desbloqueio vazio'}">${linha}<line class="padrao-dedo" x1="0" y1="0" x2="0" y2="0" hidden/>${pontos}${extra}</svg>`;
+}
+
+function ligarEditorPadrao(caixa) {
+  const id = caixa.dataset.padraoEditor;
+  const input = document.getElementById(id);
+  const msg = document.querySelector(`[data-padrao-msg="${id}"]`);
+  const ajudaOriginal = msg?.textContent || '';
+  let seq = [...(input.value || '')].map(Number);
+  let desenhando = false;
+
+  const desenhar = () => { caixa.innerHTML = svgPadrao(seq.join('')); };
+  const coord = (ev) => {
+    const r = caixa.querySelector('svg').getBoundingClientRect();
+    return { x: ((ev.clientX - r.left) / r.width) * 300, y: ((ev.clientY - r.top) / r.height) * 300 };
+  };
+  const adicionar = (n) => {
+    if (seq.includes(n)) return;
+    // Como no Android: passar por cima de um ponto do meio também o liga
+    const ult = seq[seq.length - 1];
+    if (ult) {
+      const a = { l: Math.floor((ult - 1) / 3), c: (ult - 1) % 3 };
+      const b = { l: Math.floor((n - 1) / 3), c: (n - 1) % 3 };
+      if ((a.l + b.l) % 2 === 0 && (a.c + b.c) % 2 === 0) {
+        const meio = ((a.l + b.l) / 2) * 3 + (a.c + b.c) / 2 + 1;
+        if (!seq.includes(meio)) seq.push(meio);
+      }
+    }
+    seq.push(n);
+  };
+  const tocar = (ev) => {
+    const p = coord(ev);
+    for (let n = 1; n <= 9; n++) {
+      const q = pontoPadrao(n);
+      if (Math.hypot(p.x - q.x, p.y - q.y) < 34) { const antes = seq.length; adicionar(n); if (seq.length !== antes) desenhar(); break; }
+    }
+    const dedo = caixa.querySelector('.padrao-dedo');
+    const ult = seq[seq.length - 1];
+    if (dedo && ult) {
+      const q = pontoPadrao(ult);
+      dedo.setAttribute('x1', q.x); dedo.setAttribute('y1', q.y);
+      dedo.setAttribute('x2', p.x); dedo.setAttribute('y2', p.y);
+      dedo.removeAttribute('hidden');
+    }
+  };
+  const avisar = (texto, erro) => { if (msg) { msg.textContent = texto; msg.classList.toggle('padrao-erro', !!erro); } };
+
+  caixa.addEventListener('pointerdown', (ev) => {
+    ev.preventDefault();
+    desenhando = true;
+    seq = [];
+    desenhar();
+    caixa.setPointerCapture(ev.pointerId);
+    tocar(ev);
+  });
+  caixa.addEventListener('pointermove', (ev) => { if (desenhando) tocar(ev); });
+  const soltar = () => {
+    if (!desenhando) return;
+    desenhando = false;
+    if (seq.length && seq.length < 4) {
+      avisar('Ligue pelo menos 4 pontos. Desenhe de novo.', true);
+      seq = [];
+    } else {
+      avisar(seq.length ? `Padrão gravado: ${seq.join(' → ')}` : ajudaOriginal);
+    }
+    input.value = seq.join('');
+    desenhar();
+  };
+  caixa.addEventListener('pointerup', soltar);
+  caixa.addEventListener('pointercancel', soltar);
+  document.querySelector(`[data-padrao-limpar="${id}"]`)?.addEventListener('click', () => {
+    seq = []; input.value = ''; desenhar(); avisar(ajudaOriginal);
   });
 }
 
@@ -711,6 +814,7 @@ function formEquipamento(e = null) {
     { nome: 'operadora', rotulo: 'Operadora' },
     { nome: 'login_usuario', rotulo: 'E-mail / login da conta', attrs: 'autocomplete="off"', ajuda: 'Conta configurada no equipamento (Google, Microsoft, e-mail corporativo…).' },
     { nome: 'login_senha', rotulo: 'Senha da conta', tipo: 'password', attrs: 'autocomplete="new-password"', ajuda: 'Visível só para Administrador e TI.' },
+    { nome: 'login_padrao', rotulo: 'Padrão de desbloqueio (desenho)', tipo: 'padrao', largo: true, ajuda: 'Para celular Android: arraste o dedo ou o mouse ligando as bolinhas na mesma ordem do aparelho. Visível só para Administrador e TI.' },
     { nome: 'vpn_instalada', rotulo: 'VPN já está instalada?', tipo: 'select', vazio: false, opcoes: [{ valor: '0', texto: 'Não' }, { valor: '1', texto: 'Sim' }], padrao: '0' },
     { nome: 'data_aquisicao', rotulo: 'Data de aquisição', tipo: 'date' },
     { nome: 'nota_fiscal', rotulo: 'Nota fiscal' },
@@ -731,11 +835,16 @@ function formEquipamento(e = null) {
       return r;
     },
   });
-  // A pergunta da VPN só aparece nas categorias marcadas com "Usa VPN"
+  // A pergunta da VPN só aparece nas categorias marcadas com "Usa VPN";
+  // o padrão de desbloqueio, só nas que têm IMEI (celulares)
   const selCat = $('#f_categoria_id');
   const campoVpn = $('#f_vpn_instalada')?.closest('.campo');
-  if (selCat && campoVpn) {
-    const ajustar = () => { campoVpn.hidden = !categoriaUsaVpn(selCat.value); };
+  const campoPadrao = $('#f_login_padrao')?.closest('.campo');
+  if (selCat && campoVpn && campoPadrao) {
+    const ajustar = () => {
+      campoVpn.hidden = !categoriaUsaVpn(selCat.value);
+      campoPadrao.hidden = !(categoriaTemImei(selCat.value) || $('#f_login_padrao').value);
+    };
     selCat.addEventListener('change', ajustar);
     ajustar();
   }
@@ -743,6 +852,7 @@ function formEquipamento(e = null) {
 }
 
 const categoriaUsaVpn = (id) => !!estado.categorias.find((c) => c.id === id)?.usa_vpn;
+const categoriaTemImei = (id) => !!estado.categorias.find((c) => c.id === id)?.usa_imei;
 const textoVpn = (v) => (v === 1 ? 'Instalada' : v === 0 ? 'Não instalada' : '—');
 
 function formFuncionario(f = null) {
@@ -976,6 +1086,7 @@ async function paginaEquipamento(el, [id]) {
         ['Categoria', e.categoria], ['Fabricante', e.fabricante], ['Nº de série', e.numero_serie], ['IMEI', e.imei],
         ['Telefone', e.numero_telefone], ['Operadora', e.operadora],
         ['E-mail / login', e.login_usuario],
+        pode() && e.login_padrao && ['Padrão de desbloqueio', `<button class="btn btn-sm" type="button" data-btn="verPadrao">Mostrar desenho</button><div id="padraoEquip" class="padrao-ficha" hidden>${svgPadrao(e.login_padrao)}<small>Ordem dos pontos: ${esc([...e.login_padrao].join(' → '))}</small></div>`, true],
         (categoriaUsaVpn(e.categoria_id) || e.vpn_instalada !== null) && ['VPN', textoVpn(e.vpn_instalada)],
         pode() && ['Senha', e.login_senha ? `<span id="senhaEquip" data-oculta="1">••••••••</span> <button class="btn btn-sm" type="button" data-btn="verSenha">Mostrar</button> <button class="btn btn-sm" type="button" data-btn="copiarSenha">Copiar</button>` : '—', true],
         ['Aquisição', fmtData(e.data_aquisicao)],
@@ -1041,6 +1152,11 @@ async function paginaEquipamento(el, [id]) {
       span.textContent = oculta ? e.login_senha : '••••••••';
       span.dataset.oculta = oculta ? '0' : '1';
       btn.textContent = oculta ? 'Ocultar' : 'Mostrar';
+    },
+    verPadrao: () => {
+      const caixa = $('#padraoEquip', el);
+      caixa.hidden = !caixa.hidden;
+      $('[data-btn="verPadrao"]', el).textContent = caixa.hidden ? 'Mostrar desenho' : 'Ocultar desenho';
     },
     copiarSenha: async () => {
       try { await navigator.clipboard.writeText(e.login_senha); toast('Senha copiada.'); } catch { toast('Não foi possível copiar. Use "Mostrar".', 'erro'); }

@@ -270,3 +270,16 @@ textarea { resize: vertical; }
 .json-mini { font-size: .8rem; color: var(--cinza); max-width: 340px; white-space: pre-line; }
 .seletor-relatorio { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 16px; padding: 14px 16px; background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio); }
 .seletor-relatorio label { display: flex; flex-direction: column; gap: 3px; font-size: .85rem; font-weight: 550; min-width: min(360px, 100%); }
+
+/* Padrão de desbloqueio (Android) */
+.padrao-editor { width: 200px; max-width: 100%; touch-action: none; user-select: none; cursor: crosshair; }
+.padrao-svg { display: block; width: 100%; height: auto; background: var(--aco); border-radius: 10px; }
+.padrao-ponto { fill: var(--aco-texto); }
+.padrao-ponto.marcado { fill: var(--sinal); }
+.padrao-inicio { fill: none; stroke: var(--sinal); stroke-width: 3; }
+.padrao-linha, .padrao-dedo { fill: none; stroke: var(--sinal); stroke-width: 8; stroke-linecap: round; stroke-linejoin: round; opacity: .75; }
+.padrao-ordem { fill: #fff; font-size: 20px; font-weight: 700; font-family: var(--fonte); }
+.padrao-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.padrao-erro { color: var(--perigo) !important; }
+.padrao-ficha { width: 170px; margin-top: 8px; }
+.padrao-ficha small { display: block; margin-top: 4px; color: var(--cinza); }
