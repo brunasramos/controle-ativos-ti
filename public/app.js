@@ -660,6 +660,18 @@ async function acaoRetornarManutencao(e) {
   return true;
 }
 
+async function acaoExcluirEquipamento(e) {
+  const v = await formulario({
+    titulo: `Excluir ${e.patrimonio}?`,
+    intro: `<p class="modal-intro">O cadastro de <strong>${esc(e.descricao)}</strong> será apagado definitivamente. Só é possível excluir equipamentos que nunca foram entregues, transferidos, enviados para manutenção nem ligados a uma linha. Se ele já tem histórico, use "Dar baixa".</p>`,
+    textoBotao: 'Excluir equipamento', classeBotao: 'btn-perigo',
+    enviar: () => api('DELETE', `/equipamentos/${e.id}`),
+  });
+  if (!v) return false;
+  toast('Equipamento excluído.');
+  return true;
+}
+
 async function acaoBaixa(e) {
   const v = await formulario({
     titulo: `Dar baixa em ${e.patrimonio}`,
@@ -922,6 +934,7 @@ async function paginaEquipamento(el, [id]) {
   if (vinculoAtual) b.push(['termo', 'Termo (PDF)']);
   if (pode() && e.status !== 'baixado') b.push(['editar', 'Editar cadastro']);
   if (ehAdmin() && ['disponivel', 'devolvido'].includes(e.status)) b.push(['baixa', 'Dar baixa', 'btn-perigo']);
+  if (ehAdmin()) b.push(['excluir', 'Excluir', 'btn-perigo']);
 
   let avisos = '';
   if (d.transferencia) avisos += `<div class="aviso neutro"><p>Em trânsito de <strong>${esc(d.transferencia.filial_origem)}</strong> para <strong>${esc(d.transferencia.filial_destino)}</strong> desde ${esc(fmtDataHora(d.transferencia.data_envio))}.</p></div>`;
@@ -1001,6 +1014,10 @@ async function paginaEquipamento(el, [id]) {
     termo: () => termoDoVinculo(vinculoAtual),
     editar: () => formEquipamento(e),
     baixa: () => acaoBaixa(e),
+    excluir: async () => {
+      if (await acaoExcluirEquipamento(e)) ir('#/equipamentos');
+      return false;
+    },
     assinatura: () => alternarTermo(e.vinculo_id, !e.termo_assinado),
     verSenha: () => {
       const span = $('#senhaEquip', el);
