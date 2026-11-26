@@ -137,13 +137,38 @@ function campoHtml(c, valor) {
   let input;
   if (c.tipo === 'select') {
     const vazio = c.vazio === false ? '' : `<option value="">${esc(c.vazio || 'Selecione…')}</option>`;
-    input = `<select id="${id}" name="${c.nome}">${vazio}${c.opcoes.map((o) => `<option value="${esc(o.valor)}" ${String(o.valor) === String(v) ? 'selected' : ''}>${esc(o.texto)}</option>`).join('')}</select>`;
+    input = `<select id="${id}" name="${c.nome}"${c.buscavel ? ` size="${Math.min(6, Math.max(2, c.opcoes.length))}" data-buscavel` : ''}>${c.buscavel ? '' : vazio}${c.opcoes.map((o) => `<option value="${esc(o.valor)}" ${String(o.valor) === String(v) ? 'selected' : ''}>${esc(o.texto)}</option>`).join('')}</select>`;
+    if (c.buscavel) input = `<input type="search" class="busca-select" data-busca-para="${id}" placeholder="${esc(c.placeholderBusca || 'Digite o nome para buscar…')}" autocomplete="off">${input}`;
   } else if (c.tipo === 'textarea') {
     input = `<textarea id="${id}" name="${c.nome}" rows="3">${esc(v)}</textarea>`;
   } else {
     input = `<input id="${id}" name="${c.nome}" type="${c.tipo || 'text'}" value="${esc(v)}" ${c.attrs || ''}>`;
   }
   return `<div class="campo${largo}"><label for="${id}">${esc(c.rotulo)}${req}</label>${input}${c.ajuda ? `<small>${esc(c.ajuda)}</small>` : ''}</div>`;
+}
+
+// Caixa de texto que filtra as opções de um <select> (ignora acentos e maiúsculas)
+const semAcento = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+function ligarBuscaSelect(inp) {
+  const sel = document.getElementById(inp.dataset.buscaPara);
+  const todas = [...sel.options].map((o) => ({ valor: o.value, texto: o.textContent }));
+  inp.addEventListener('input', () => {
+    const termos = semAcento(inp.value).split(/\s+/).filter(Boolean);
+    const atual = sel.value;
+    const achadas = todas.filter((o) => termos.every((t) => semAcento(o.texto).includes(t)));
+    sel.innerHTML = achadas.length
+      ? achadas.map((o) => `<option value="${esc(o.valor)}">${esc(o.texto)}</option>`).join('')
+      : '<option value="" disabled>Nenhum funcionário encontrado</option>';
+    sel.value = achadas.some((o) => o.valor === atual) ? atual : (achadas.length === 1 ? achadas[0].valor : '');
+  });
+  inp.addEventListener('keydown', (e) => {
+    // Enter ou seta para baixo leva à lista, sem enviar o formulário
+    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!sel.value && sel.options.length && !sel.options[0].disabled) sel.value = sel.options[0].value;
+      sel.focus();
+    }
+  });
 }
 
 function formulario({ titulo, campos = [], valores = {}, textoBotao = 'Salvar', classeBotao = 'btn-primario', intro = '', enviar }) {
@@ -158,6 +183,7 @@ function formulario({ titulo, campos = [], valores = {}, textoBotao = 'Salvar', 
       </form>`;
     document.body.appendChild(fundo);
     fundo.querySelectorAll('[data-padrao-editor]').forEach(ligarEditorPadrao);
+    fundo.querySelectorAll('[data-busca-para]').forEach(ligarBuscaSelect);
     const form = $('form', fundo);
     const erroEl = $('.erro-form', fundo);
     const anterior = document.activeElement;
@@ -357,7 +383,10 @@ function exportar(formato, titulo, colunas, linhas) {
 }
 
 function filtroHtml(f) {
-  if (f.tipo === 'busca') return `<label class="busca">${esc(f.rotulo || 'Buscar')}<input type="search" name="${f.nome}" placeholder="${esc(f.placeholder || '')}"></label>`;
+  if (f.tipo === 'busca') {
+    const lista = f.sugestoes ? `<datalist id="dl_${f.nome}">${f.sugestoes.map((s) => `<option value="${esc(s)}"></option>`).join('')}</datalist>` : '';
+    return `<label class="busca">${esc(f.rotulo || 'Buscar')}<input type="search" name="${f.nome}" placeholder="${esc(f.placeholder || '')}"${lista ? ` list="dl_${f.nome}" autocomplete="off"` : ''}>${lista}</label>`;
+  }
   if (f.tipo === 'date') return `<label>${esc(f.rotulo)}<input type="date" name="${f.nome}"></label>`;
   return `<label>${esc(f.rotulo)}<select name="${f.nome}"><option value="">${esc(f.todos || 'Todos')}</option>${f.opcoes.map((o) => `<option value="${esc(o.valor)}">${esc(o.texto)}</option>`).join('')}</select></label>`;
 }
@@ -562,7 +591,7 @@ async function acaoEntregar(e) {
     titulo: `Entregar ${e.patrimonio}`,
     intro: `<p class="modal-intro">${esc(e.descricao)}, na filial ${esc(e.filial)}. Só aparecem funcionários ativos desta filial.</p>`,
     campos: [
-      { nome: 'funcionario_id', rotulo: 'Funcionário', tipo: 'select', obrigatorio: true, largo: true, opcoes: opcFuncionarios(funcs) },
+      { nome: 'funcionario_id', rotulo: 'Funcionário', tipo: 'select', obrigatorio: true, largo: true, buscavel: true, opcoes: opcFuncionarios(funcs) },
       { nome: 'conservacao', rotulo: 'Estado na entrega', tipo: 'select', vazio: false, opcoes: opcMapa(CONSERVACAO) },
       { nome: 'data', rotulo: 'Data da entrega', tipo: 'date' },
       { nome: 'observacoes', rotulo: 'Observações', tipo: 'textarea', largo: true },
@@ -666,7 +695,7 @@ async function acaoRepassar(e) {
     titulo: `Repassar ${e.patrimonio}`,
     intro: `<p class="modal-intro">Registra a devolução de ${esc(e.funcionario)} e a entrega ao novo responsável de uma vez só.</p>`,
     campos: [
-      { nome: 'funcionario_id', rotulo: 'Novo responsável', tipo: 'select', obrigatorio: true, largo: true, opcoes: opcFuncionarios(funcs) },
+      { nome: 'funcionario_id', rotulo: 'Novo responsável', tipo: 'select', obrigatorio: true, largo: true, buscavel: true, opcoes: opcFuncionarios(funcs) },
       { nome: 'conservacao', rotulo: 'Estado do equipamento', tipo: 'select', vazio: false, opcoes: opcMapa(CONSERVACAO) },
       { nome: 'observacoes', rotulo: 'Observações', tipo: 'textarea', largo: true },
     ],
@@ -1023,17 +1052,26 @@ async function paginaEquipamentos(el, _p, params) {
     <div class="topo-pagina"><div><h1>Equipamentos</h1><p class="sub">Clique em um equipamento para ver a ficha, o responsável e todo o histórico.</p></div>
     <div class="acoes">${pode() ? '<button class="btn btn-primario" id="novo" type="button">Cadastrar equipamento</button>' : ''}</div></div>
     <div id="lista"></div>`;
+  // "Responsável": digita o nome (com sugestões) ou escolhe "Sem responsável"
+  const SEM_RESP = 'Sem responsável';
+  const nomesFuncs = await api('GET', '/funcionarios').then((l) => [...new Set(l.map((f) => f.nome))]).catch(() => []);
+  const { sem_responsavel: semResp, ...outros } = params || {};
   await montarLista($('#lista', el), {
     filtros: [
       { nome: 'busca', tipo: 'busca', rotulo: 'Buscar', placeholder: 'Patrimônio, modelo, série, IMEI, e-mail, responsável…' },
       { nome: 'categoria_id', rotulo: 'Categoria', todos: 'Todas', opcoes: opcCategorias(false) },
       { nome: 'filial_id', rotulo: 'Filial', todos: 'Todas', opcoes: opcFiliais(false) },
       { nome: 'status', rotulo: 'Situação', todos: 'Todas (menos baixados)', opcoes: opcMapa(STATUS) },
-      { nome: 'sem_responsavel', rotulo: 'Responsável', todos: 'Qualquer', opcoes: [{ valor: '1', texto: 'Sem responsável' }] },
+      { nome: 'responsavel', tipo: 'busca', rotulo: 'Responsável', placeholder: 'Nome do funcionário…', sugestoes: [SEM_RESP, ...nomesFuncs] },
       { nome: 'vpn_instalada', rotulo: 'VPN', todos: 'Qualquer', opcoes: [{ valor: '1', texto: 'Instalada' }, { valor: '0', texto: 'Não instalada' }] },
     ],
-    valores: params,
-    carregar: (v) => api('GET', '/equipamentos' + qs(v)),
+    valores: semResp === '1' ? { ...outros, responsavel: SEM_RESP } : outros,
+    carregar: ({ responsavel, ...v }) => {
+      const r = (responsavel || '').trim();
+      if (r && semAcento(r) === semAcento(SEM_RESP)) v.sem_responsavel = '1';
+      else if (r) v.funcionario_nome = r;
+      return api('GET', '/equipamentos' + qs(v));
+    },
     colunas: [...COLS_EQUIP, { titulo: 'VPN', texto: (l) => textoVpn(l.vpn_instalada) }],
     aoClicar: (l) => ir(`#/equipamentos/${l.id}`),
     tituloExport: 'Equipamentos',

@@ -148,6 +148,7 @@ export async function listar(ctx, nome) {
   if (nome === 'equipamentos') {
     if (q.sem_responsavel === '1') where.push("funcionario_id IS NULL AND status <> 'baixado'");
     if (!q.status && q.incluir_baixados !== '1') where.push("status <> 'baixado'");
+    if (q.funcionario_nome && q.funcionario_nome.trim()) { where.push('funcionario LIKE ?'); p.push(`%${q.funcionario_nome.trim()}%`); }
   }
   if (q.busca && cfg.busca) {
     where.push('(' + cfg.busca.map((c) => `${c} LIKE ?`).join(' OR ') + ')');

@@ -1,9 +1,6 @@
 -- =====================================================================
 --  Atualização 002: e-mail/login e senha no cadastro de equipamentos,
 --  telefone e e-mail no termo de responsabilidade.
---  Rode SOMENTE se você já tinha criado o banco antes desta atualização:
---    npm run migrar:local
---    npm run migrar:remoto
 -- =====================================================================
 ALTER TABLE equipamentos ADD COLUMN login_usuario TEXT;
 ALTER TABLE equipamentos ADD COLUMN login_senha TEXT;

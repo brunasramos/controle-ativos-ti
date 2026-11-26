@@ -221,6 +221,8 @@ textarea { resize: vertical; }
 .campo label { font-size: .85rem; font-weight: 550; }
 .campo small { color: var(--cinza); font-size: .78rem; }
 .campo-largo { grid-column: 1 / -1; }
+.campo .busca-select { margin-bottom: 4px; }
+.campo select[data-buscavel] { padding: 4px; }
 .campo-check { flex-direction: row; align-items: center; gap: 8px; font-size: .92rem; }
 .campo-check input { width: auto; }
 .req { color: var(--perigo); }
