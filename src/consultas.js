@@ -1,5 +1,19 @@
 // Consultas: telas de detalhe, painel, históricos e relatórios
-import { falha, um, todos, stmt, auditoria, semSenha, veSegredos } from './util.js';
+import { falha, um, todos, stmt, auditoria, semSenha, veSegredos, comVencimento } from './util.js';
+
+// Avisos de fornecedores: vencimentos nos próximos 7 dias e contratos que
+// terminam em até 30 dias (ou já terminaram), só dos fornecedores ativos.
+export const DIAS_AVISO_VENCIMENTO = 7;
+export const DIAS_AVISO_CONTRATO = 30;
+async function avisosFornecedores(db) {
+  const ativos = (await todos(db, 'SELECT * FROM vw_fornecedores WHERE ativo = 1')).map((f) => comVencimento(f));
+  const vencimentos = ativos.filter((f) => f.dias_para_vencer !== null && f.dias_para_vencer <= DIAS_AVISO_VENCIMENTO)
+    .sort((a, b) => a.dias_para_vencer - b.dias_para_vencer || a.nome.localeCompare(b.nome));
+  const contratos = ativos.filter((f) => f.dias_fim_contrato !== null && f.dias_fim_contrato <= DIAS_AVISO_CONTRATO)
+    .sort((a, b) => a.dias_fim_contrato - b.dias_fim_contrato);
+  const custoMensal = ativos.reduce((t, f) => t + (f.valor_mensal || 0), 0);
+  return { ativos, vencimentos, contratos, custoMensal: Math.round(custoMensal * 100) / 100 };
+}
 
 export async function detalheEquipamento(ctx) {
   const db = ctx.db;
@@ -35,14 +49,15 @@ export async function detalheFilial(ctx) {
   const id = ctx.params.id;
   const filial = await um(db, 'SELECT * FROM vw_resumo_filial WHERE id = ?', id);
   if (!filial) falha(404, 'Filial não encontrada.');
-  const [equipamentos, funcionarios, linhas, cameras, acessos] = await Promise.all([
+  const [equipamentos, funcionarios, linhas, cameras, acessos, fornecedores] = await Promise.all([
     todos(db, "SELECT * FROM vw_equipamentos WHERE filial_id = ? AND status <> 'baixado' ORDER BY patrimonio", id).then((l) => l.map(semSenha)),
     todos(db, "SELECT * FROM vw_funcionarios WHERE filial_id = ? AND status = 'ativo' ORDER BY nome", id),
     todos(db, "SELECT * FROM vw_linhas WHERE filial_id = ? AND status <> 'cancelada' ORDER BY numero", id),
     todos(db, 'SELECT * FROM vw_cameras WHERE filial_id = ? AND ativa = 1 ORDER BY descricao COLLATE NOCASE', id).then((l) => l.map(semSenha)),
     todos(db, 'SELECT * FROM vw_acessos WHERE filial_id = ? AND ativo = 1 ORDER BY tipo, nome COLLATE NOCASE', id).then((l) => l.map(semSenha)),
+    todos(db, 'SELECT * FROM vw_fornecedores WHERE filial_id = ? AND ativo = 1 ORDER BY nome COLLATE NOCASE', id).then((l) => l.map((f) => comVencimento(f))),
   ]);
-  return { filial, equipamentos, funcionarios, linhas, cameras, acessos };
+  return { filial, equipamentos, funcionarios, linhas, cameras, acessos, fornecedores };
 }
 
 export async function detalheLinha(ctx) {
@@ -72,15 +87,22 @@ export async function dashboard(ctx) {
     todos(db, 'SELECT * FROM vw_movimentacoes ORDER BY data DESC LIMIT 10'),
     todos(db, 'SELECT * FROM vw_pendencias_devolucao ORDER BY data_desligamento, funcionario LIMIT 8'),
   ]);
-  return { indicadores, porCategoria, porFilial, porStatus, recentes, pendencias };
+  const av = await avisosFornecedores(db);
+  const fornecedores = {
+    ativos: av.ativos.length, custo_mensal: av.custoMensal,
+    vencimentos: av.vencimentos.length, valor_vencimentos: av.vencimentos.reduce((t, f) => t + (f.valor || 0), 0),
+    contratos: av.contratos.length,
+  };
+  return { indicadores, porCategoria, porFilial, porStatus, recentes, pendencias, fornecedores };
 }
 
 export async function pendencias(ctx) {
-  const [equipamentos, linhas] = await Promise.all([
+  const [equipamentos, linhas, av] = await Promise.all([
     todos(ctx.db, 'SELECT * FROM vw_pendencias_devolucao ORDER BY data_desligamento, funcionario, patrimonio'),
     todos(ctx.db, 'SELECT * FROM vw_linhas_pendentes ORDER BY funcionario'),
+    avisosFornecedores(ctx.db),
   ]);
-  return { equipamentos, linhas };
+  return { equipamentos, linhas, vencimentos: av.vencimentos, contratos: av.contratos };
 }
 
 export function movimentacoes(ctx) {
@@ -153,4 +175,10 @@ export async function detalheAcesso(ctx) {
   const acesso = await um(ctx.db, 'SELECT * FROM vw_acessos WHERE id = ?', ctx.params.id);
   if (!acesso) falha(404, 'Acesso não encontrado.');
   return veSegredos(ctx.usuario) ? acesso : semSenha(acesso);
+}
+
+export async function detalheFornecedor(ctx) {
+  const f = await um(ctx.db, 'SELECT * FROM vw_fornecedores WHERE id = ?', ctx.params.id);
+  if (!f) falha(404, 'Fornecedor não encontrado.');
+  return comVencimento(f);
 }

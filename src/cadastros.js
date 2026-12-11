@@ -1,5 +1,5 @@
 // Cadastros: filiais, categorias, funcionários, equipamentos e linhas
-import { falha, um, todos, stmt, uuid, agora, auditoria, txt, CONSERVACOES, semSenha } from './util.js';
+import { falha, um, todos, stmt, uuid, agora, auditoria, txt, CONSERVACOES, semSenha, PERIODOS, comVencimento } from './util.js';
 
 const bool = (v) => (v === true || v === 1 || v === '1' || v === 'true' || v === 'on' ? 1 : 0);
 // Sim/Não opcional: vazio vira null
@@ -20,6 +20,14 @@ const num = (v) => {
 };
 // Senhas são guardadas exatamente como digitadas (sem tirar espaços)
 const senha = (v) => (v === undefined || v === null || v === '' ? null : String(v));
+const inteiro = (v) => {
+  const s = txt(v);
+  if (s === null) return null;
+  const n = Number(s);
+  if (!Number.isInteger(n)) falha(400, 'Use um número inteiro.');
+  return n;
+};
+export const SERVICOS_FORNECEDOR = ['internet', 'telefonia', 'sistema', 'cameras', 'suporte', 'impressoras', 'hospedagem', 'outros'];
 // Valores numéricos vindos de <input type=number> já chegam com ponto decimal
 const valor = (v) => (typeof v === 'number' ? v : (/^\d+(\.\d+)?$/.test(String(v ?? '').trim()) ? Number(v) : num(v)));
 
@@ -86,6 +94,19 @@ export const CADASTROS = {
     padroes: { ativa: 1 },
     filtros: { filial_id: 'filial_id', ativa: 'ativa' },
     busca: ['descricao', 'fabricante', 'modelo', 'numero_serie', 'filial', 'endereco', 'aplicativo', 'login_usuario'],
+  },
+  fornecedores: {
+    rotulo: 'fornecedor', view: 'vw_fornecedores', ordem: 'nome',
+    campos: {
+      nome: txt, cnpj: digitos, servico: txt, filial_id: txt, contato: txt, telefone: txt, email: txt, site: txt,
+      valor: (v) => valor(v), periodicidade: txt, dia_vencimento: inteiro, mes_referencia: inteiro,
+      contrato_inicio: data, contrato_fim: data, ativo: bool, observacoes: txt,
+    },
+    obrigatorios: { nome: 'Nome do fornecedor', periodicidade: 'Periodicidade' },
+    padroes: { ativo: 1, periodicidade: 'mensal' },
+    filtros: { servico: 'servico', filial_id: 'filial_id', ativo: 'ativo' },
+    busca: ['nome', 'cnpj', 'contato', 'telefone', 'email', 'filial'],
+    depois: (l) => comVencimento(l),
   },
   acessos: {
     rotulo: 'acesso', view: 'vw_acessos', ordem: 'nome COLLATE NOCASE, login_usuario', segredos: true,
@@ -166,6 +187,26 @@ async function validar(ctx, nome, dados, antigo) {
     }
   }
 
+  if (nome === 'fornecedores') {
+    if (dados.cnpj && ![11, 14].includes(dados.cnpj.length)) falha(400, 'O CNPJ deve ter 14 dígitos (ou 11, se for CPF).');
+    if (!PERIODOS[final.periodicidade]) falha(400, 'Periodicidade inválida.');
+    if (final.servico && !SERVICOS_FORNECEDOR.includes(final.servico)) falha(400, 'Tipo de serviço inválido.');
+    if (final.valor !== null && final.valor !== undefined && final.valor < 0) falha(400, 'O valor não pode ser negativo.');
+    if (final.dia_vencimento !== null && final.dia_vencimento !== undefined && (final.dia_vencimento < 1 || final.dia_vencimento > 31)) falha(400, 'O dia do vencimento vai de 1 a 31.');
+    if (final.periodicidade === 'mensal') { if (final.mes_referencia !== null && final.mes_referencia !== undefined) dados.mes_referencia = null; }
+    else if (final.dia_vencimento && !final.mes_referencia) falha(400, 'Informe um mês em que a cobrança vence (para saber quando cai a próxima).');
+    if (final.mes_referencia && (final.mes_referencia < 1 || final.mes_referencia > 12)) falha(400, 'Mês inválido.');
+    if (final.contrato_inicio && final.contrato_fim && final.contrato_fim < final.contrato_inicio) falha(400, 'O fim do contrato é antes do início.');
+    if (dados.email) {
+      dados.email = dados.email.toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(dados.email)) falha(400, 'Informe um e-mail válido.');
+    }
+    if (dados.filial_id && dados.filial_id !== antigo?.filial_id) {
+      const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
+      if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
+    }
+  }
+
   if (nome === 'linhas') {
     if (!['disponivel', 'ativa', 'suspensa', 'cancelada'].includes(final.status)) falha(400, 'Situação da linha inválida.');
     if (['disponivel', 'cancelada'].includes(final.status) && final.funcionario_id) {
@@ -206,7 +247,8 @@ export async function listar(ctx, nome) {
     cfg.busca.forEach(() => p.push(`%${q.busca.trim()}%`));
   }
   const sql = `SELECT * FROM ${cfg.view} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${cfg.ordem} COLLATE NOCASE LIMIT 5000`;
-  const linhas = await todos(ctx.db, sql, ...p);
+  let linhas = await todos(ctx.db, sql, ...p);
+  if (cfg.depois) linhas = linhas.map((l) => cfg.depois(l));
   return cfg.segredos ? linhas.map(semSenha) : linhas;
 }
 

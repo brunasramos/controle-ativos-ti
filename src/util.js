@@ -109,6 +109,7 @@ const MENSAGENS_UNICAS = {
   'usuarios.email': 'Já existe um usuário com este e-mail.',
   'cameras.numero_serie': 'Já existe uma câmera com este número de série.',
   'acessos.login_usuario': 'Este e-mail já está cadastrado.',
+  'fornecedores.cnpj': 'Já existe um fornecedor com este CNPJ/CPF.',
   'vinculos.equipamento_id': 'Este equipamento já está com um funcionário.',
   'transferencias.equipamento_id': 'Este equipamento já tem uma transferência em andamento.',
   'manutencoes.equipamento_id': 'Este equipamento já está em manutenção.',
@@ -137,3 +138,40 @@ export function semSenha(linha) {
 }
 
 export const veSegredos = (usuario) => ['admin', 'ti'].includes(usuario?.perfil);
+
+// ---- Fornecedores: próximo vencimento e fim de contrato ----
+export const PERIODOS = { mensal: 1, bimestral: 2, trimestral: 3, semestral: 6, anual: 12 };
+const DIA_MS = 86400000;
+
+// Data de hoje no horário de Brasília, no formato AAAA-MM-DD
+export const hojeBrasil = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+
+// Acrescenta: valor_mensal (custo equivalente por mês), proximo_vencimento,
+// dias_para_vencer (0 = hoje) e dias_fim_contrato (negativo = já terminou).
+// Meses curtos: o dia 31 vira o último dia do mês.
+export function comVencimento(f, hoje = hojeBrasil()) {
+  const p = PERIODOS[f.periodicidade] || 1;
+  const r = {
+    ...f,
+    valor_mensal: f.valor === null || f.valor === undefined ? null : Math.round((f.valor / p) * 100) / 100,
+    proximo_vencimento: null, dias_para_vencer: null, dias_fim_contrato: null,
+  };
+  const [a, m, d] = hoje.split('-').map(Number);
+  const base = Date.UTC(a, m - 1, d);
+  if (f.dia_vencimento) {
+    for (let i = 0; i <= 12; i++) {
+      const ano = a + Math.floor((m - 1 + i) / 12);
+      const mes = ((m - 1 + i) % 12) + 1;
+      if (p > 1 && ((((mes - (f.mes_referencia || 1)) % p) + p) % p) !== 0) continue;
+      const dia = Math.min(f.dia_vencimento, new Date(Date.UTC(ano, mes, 0)).getUTCDate());
+      const t = Date.UTC(ano, mes - 1, dia);
+      if (t >= base) {
+        r.proximo_vencimento = new Date(t).toISOString().slice(0, 10);
+        r.dias_para_vencer = Math.round((t - base) / DIA_MS);
+        break;
+      }
+    }
+  }
+  if (f.contrato_fim) r.dias_fim_contrato = Math.round((Date.parse(f.contrato_fim + 'T00:00:00Z') - base) / DIA_MS);
+  return r;
+}

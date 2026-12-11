@@ -137,6 +137,7 @@ Quando uma atualização trouxer um arquivo novo na pasta `migracoes/`, rode o c
 |---|---|---|
 | 002 | E-mail/login e senha no cadastro do equipamento; telefone e e-mail no termo | `npm run migrar:local` e `npm run migrar:remoto` |
 | 006 | Página "Acessos": câmeras das lojas (login, senha, série, QR code), sistemas e e-mails | `npm run migrar6:local` e `npm run migrar6:remoto` |
+| 007 | Fornecedores: CNPJ, contato, valor, vencimento da mensalidade e contrato, com avisos de vencimento | `npm run migrar7:local` e `npm run migrar7:remoto` |
 
 Quem instalar do zero não precisa rodar: o `schema.sql` já vem atualizado.
 

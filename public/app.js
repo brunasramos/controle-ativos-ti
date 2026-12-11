@@ -109,7 +109,7 @@ async function carregarBase() {
 async function atualizarContador() {
   try {
     const p = await api('GET', '/pendencias');
-    const n = p.equipamentos.length + p.linhas.length;
+    const n = p.equipamentos.length + p.linhas.length + p.vencimentos.length + p.contratos.length;
     const el = $('#contadorPendencias');
     if (el) { el.textContent = n; el.hidden = n === 0; }
   } catch { /* silencioso */ }
@@ -994,6 +994,8 @@ async function paginaPainel(el) {
   el.innerHTML = `
     <div class="topo-pagina"><div><h1>Painel</h1><p class="sub">Onde estão os equipamentos de TI e com quem, em todas as filiais.</p></div></div>
     ${i.equipamentos_pendentes ? `<div class="aviso"><p><strong>${plural(i.desligados_com_pendencia, 'funcionário desligado ainda está', 'funcionários desligados ainda estão')}</strong> com ${plural(i.equipamentos_pendentes, 'equipamento', 'equipamentos')} para devolver.</p><a class="btn btn-sm" href="#/pendencias">Ver pendências</a></div>` : ''}
+    ${d.fornecedores.vencimentos ? `<div class="aviso neutro"><p>${plural(d.fornecedores.vencimentos, 'cobrança de fornecedor vence', 'cobranças de fornecedores vencem')} nos próximos 7 dias${d.fornecedores.valor_vencimentos ? ` (${esc(fmtMoeda(d.fornecedores.valor_vencimentos))})` : ''}.</p><a class="btn btn-sm" href="#/pendencias">Ver vencimentos</a></div>` : ''}
+    ${d.fornecedores.contratos ? `<div class="aviso neutro"><p>${plural(d.fornecedores.contratos, 'contrato de fornecedor termina', 'contratos de fornecedores terminam')} em até 30 dias (ou já terminou).</p><a class="btn btn-sm" href="#/pendencias">Ver contratos</a></div>` : ''}
     ${i.linhas_pendentes ? `<div class="aviso neutro"><p>${plural(i.linhas_pendentes, 'linha telefônica continua', 'linhas telefônicas continuam')} com funcionários desligados.</p><a class="btn btn-sm" href="#/pendencias">Resolver</a></div>` : ''}
     <div class="indicadores">
       ${ind(i.total_equipamentos, 'Equipamentos cadastrados', '#/equipamentos')}
@@ -1006,6 +1008,7 @@ async function paginaPainel(el) {
       ${ind(i.filiais_ativas, 'Filiais ativas', '#/filiais')}
       ${ind(i.desligados_com_pendencia, 'Desligados com pendência', '#/pendencias', i.desligados_com_pendencia > 0)}
       ${ind(i.linhas_ativas, 'Linhas ativas', '#/linhas?status=ativa')}
+      ${d.fornecedores.ativos ? ind(fmtMoeda(d.fornecedores.custo_mensal), `Custo mensal com ${plural(d.fornecedores.ativos, 'fornecedor', 'fornecedores')}`, '#/fornecedores') : ''}
     </div>
     <div class="grade-2">
       <section class="bloco"><h2>Por categoria</h2>${d.porCategoria.length ? '<div class="grafico"><canvas id="gCat" aria-label="Equipamentos por categoria" role="img"></canvas></div>' : '<p class="fraco">Cadastre equipamentos para ver o gráfico.</p>'}</section>
@@ -1423,6 +1426,10 @@ async function paginaFilial(el, [id]) {
     {
       titulo: `Câmeras (${d.cameras.length})`,
       render: (c) => blocoTabela(c, { titulo: `Câmeras ativas em ${fi.nome}`, colunas: COLS_CAMERA.filter((k) => !['Filial', 'Situação'].includes(k.titulo)), linhas: d.cameras, aoClicar: (k) => ir(`#/acessos/cameras/${k.id}`), vazio: 'Nenhuma câmera cadastrada nesta filial.' }),
+    },
+    {
+      titulo: `Fornecedores (${d.fornecedores.length})`,
+      render: (c) => blocoTabela(c, { titulo: `Fornecedores que atendem só ${fi.nome}`, colunas: COLS_FORNECEDOR.filter((k) => !['Filial', 'Situação'].includes(k.titulo)), linhas: d.fornecedores, aoClicar: (f) => ir(`#/fornecedores/${f.id}`), vazio: 'Nenhum fornecedor ligado só a esta filial. Os que atendem a empresa toda ficam em Fornecedores.' }),
     },
     {
       titulo: `Sistemas e e-mails (${d.acessos.length})`,
@@ -1862,14 +1869,213 @@ async function paginaAcesso(el, [id]) {
 }
 
 // ---------------------------------------------------------------------
+// PÁGINA: Fornecedores (valor, vencimento da mensalidade e contrato)
+// O próximo vencimento e os dias que faltam vêm calculados do servidor.
+// ---------------------------------------------------------------------
+const SERVICOS = {
+  internet: 'Internet', telefonia: 'Telefonia', sistema: 'Sistema / software', cameras: 'Câmeras / segurança',
+  suporte: 'Manutenção / suporte', impressoras: 'Impressoras / locação', hospedagem: 'Hospedagem / e-mail', outros: 'Outros',
+};
+const PERIODICIDADES = { mensal: 'Mensal', bimestral: 'Bimestral', trimestral: 'Trimestral', semestral: 'Semestral', anual: 'Anual' };
+const MESES = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const fmtCnpj = (c) => {
+  if (c && c.length === 14) return `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}`;
+  return fmtCpf(c);
+};
+const textoValor = (f) => (f.valor === null || f.valor === undefined ? '' : `${fmtMoeda(f.valor)}${f.periodicidade !== 'mensal' ? ` (${PERIODICIDADES[f.periodicidade].toLowerCase()})` : ''}`);
+const textoDias = (n) => (n === 0 ? 'hoje' : n === 1 ? 'amanhã' : `em ${n} dias`);
+const textoVencimento = (f) => (f.proximo_vencimento ? `${fmtData(f.proximo_vencimento)} (${textoDias(f.dias_para_vencer)})` : '');
+function seloVencimento(f) {
+  if (!f.proximo_vencimento) return '—';
+  const cor = !f.ativo ? 'cinza' : f.dias_para_vencer === 0 ? 'vermelho' : f.dias_para_vencer <= 7 ? 'ambar' : null;
+  const t = `${fmtData(f.proximo_vencimento)} · ${textoDias(f.dias_para_vencer)}`;
+  return cor ? selo('v', { v: [t, cor] }) : esc(t);
+}
+const textoContrato = (f) => {
+  if (!f.contrato_fim) return '';
+  const n = f.dias_fim_contrato;
+  return `${fmtData(f.contrato_fim)}${n < 0 ? ' (terminou)' : n <= 30 ? ` (${textoDias(n)})` : ''}`;
+};
+
+const COLS_FORNECEDOR = [
+  { titulo: 'Fornecedor', campo: 'nome' },
+  { titulo: 'Serviço', texto: (f) => SERVICOS[f.servico] },
+  { titulo: 'CNPJ', texto: (f) => (f.cnpj ? fmtCnpj(f.cnpj) : '') },
+  { titulo: 'Telefone', campo: 'telefone' },
+  { titulo: 'Filial', texto: (f) => f.filial || 'Todas' },
+  { titulo: 'Valor', classe: 'num', texto: textoValor },
+  { titulo: 'Próximo vencimento', html: seloVencimento, texto: textoVencimento },
+  { titulo: 'Contrato até', texto: textoContrato },
+  { titulo: 'Situação', html: (f) => seloAtivo(f.ativo), texto: (f) => textoAtivo(f.ativo) },
+];
+
+function formFornecedor(f = null) {
+  const novo = !f;
+  const aberto = formulario({
+    titulo: novo ? 'Cadastrar fornecedor' : `Editar ${f.nome}`,
+    campos: [
+      { nome: 'nome', rotulo: 'Nome do fornecedor', obrigatorio: true, largo: true },
+      { nome: 'cnpj', rotulo: 'CNPJ', attrs: 'inputmode="numeric"', ajuda: 'Se for autônomo, pode informar o CPF.' },
+      { nome: 'servico', rotulo: 'Tipo de serviço', tipo: 'select', opcoes: opcMapa(SERVICOS) },
+      { nome: 'contato', rotulo: 'Pessoa de contato' },
+      { nome: 'telefone', rotulo: 'Telefone', attrs: 'inputmode="tel"' },
+      { nome: 'email', rotulo: 'E-mail', tipo: 'email' },
+      { nome: 'site', rotulo: 'Site / portal do cliente' },
+      { nome: 'filial_id', rotulo: 'Filial atendida', tipo: 'select', vazio: 'Todas / empresa toda', opcoes: opcFiliais(true, f?.filial_id) },
+      { nome: 'valor', rotulo: 'Valor de cada cobrança (R$)', tipo: 'number', attrs: 'step="0.01" min="0"' },
+      { nome: 'periodicidade', rotulo: 'Cobrança', tipo: 'select', vazio: false, opcoes: opcMapa(PERIODICIDADES), padrao: 'mensal' },
+      { nome: 'dia_vencimento', rotulo: 'Dia do vencimento', tipo: 'number', attrs: 'min="1" max="31" step="1"', ajuda: 'Dia do mês (1 a 31). Em meses mais curtos, vale o último dia.' },
+      { nome: 'mes_referencia', rotulo: 'Mês em que vence', tipo: 'select', opcoes: MESES.map((m, i) => ({ valor: String(i + 1), texto: m })), ajuda: 'Qualquer mês em que a cobrança cai. Ex.: anual que vence em março → Março.' },
+      { nome: 'contrato_inicio', rotulo: 'Início do contrato', tipo: 'date' },
+      { nome: 'contrato_fim', rotulo: 'Fim do contrato / fidelidade', tipo: 'date', ajuda: 'O sistema avisa 30 dias antes.' },
+      { nome: 'ativo', rotulo: 'Fornecedor ativo', tipo: 'checkbox', padrao: true, largo: true },
+      { nome: 'observacoes', rotulo: 'Observações', tipo: 'textarea', largo: true },
+    ],
+    valores: f ? { ...f, cnpj: f.cnpj ? fmtCnpj(f.cnpj) : '', mes_referencia: f.mes_referencia ? String(f.mes_referencia) : '' } : {},
+    textoBotao: novo ? 'Cadastrar' : 'Salvar alterações',
+    enviar: async (d) => {
+      const r = await api(novo ? 'POST' : 'PUT', novo ? '/fornecedores' : `/fornecedores/${f.id}`, d);
+      toast(novo ? 'Fornecedor cadastrado.' : 'Alterações salvas.');
+      atualizarContador();
+      return r;
+    },
+  });
+  // "Mês em que vence" só faz sentido fora da cobrança mensal
+  const selPer = $('#f_periodicidade');
+  const campoMes = $('#f_mes_referencia')?.closest('.campo');
+  if (selPer && campoMes) {
+    const ajustar = () => { campoMes.hidden = selPer.value === 'mensal'; };
+    selPer.addEventListener('change', ajustar);
+    ajustar();
+  }
+  return aberto;
+}
+
+async function paginaFornecedores(el, _p, params) {
+  el.innerHTML = `
+    <div class="topo-pagina"><div><h1>Fornecedores</h1><p class="sub">Internet, sistemas, câmeras, telefonia e outros serviços: contato, valor e quando vence cada cobrança.</p></div>
+    <div class="acoes">${pode() ? '<button class="btn btn-primario" id="novo" type="button">Cadastrar fornecedor</button>' : ''}</div></div>
+    <p class="fraco" id="resumoForn" aria-live="polite"></p>
+    <div id="lista"></div>`;
+  const resumo = $('#resumoForn', el);
+  await montarLista($('#lista', el), {
+    filtros: [
+      { nome: 'busca', tipo: 'busca', rotulo: 'Buscar', placeholder: 'Nome, CNPJ, contato, telefone…' },
+      { nome: 'servico', rotulo: 'Serviço', opcoes: opcMapa(SERVICOS) },
+      { nome: 'filial_id', rotulo: 'Filial', todos: 'Todas', opcoes: opcFiliais(false) },
+      { nome: 'ativo', rotulo: 'Situação', todos: 'Todos', opcoes: [{ valor: '1', texto: 'Ativos' }, { valor: '0', texto: 'Inativos' }] },
+    ],
+    valores: { ativo: '1', ...params },
+    carregar: async (v) => {
+      const l = await api('GET', '/fornecedores' + qs(v));
+      const ativos = l.filter((f) => f.ativo);
+      const total = ativos.reduce((t, f) => t + (f.valor_mensal || 0), 0);
+      const semana = ativos.filter((f) => f.dias_para_vencer !== null && f.dias_para_vencer <= 7).length;
+      resumo.textContent = ativos.length
+        ? `Custo mensal estimado dos ativos listados: ${fmtMoeda(total)}${semana ? ` · ${plural(semana, 'cobrança vence', 'cobranças vencem')} nos próximos 7 dias` : ''}.`
+        : '';
+      return l;
+    },
+    colunas: COLS_FORNECEDOR,
+    aoClicar: (f) => ir(`#/fornecedores/${f.id}`),
+    tituloExport: 'Fornecedores',
+    vazio: 'Nenhum fornecedor encontrado.',
+  });
+  $('#novo', el)?.addEventListener('click', async () => { const r = await formFornecedor(); if (r) ir(`#/fornecedores/${r.id}`); });
+}
+
+async function paginaFornecedor(el, [id]) {
+  const f = await api('GET', `/fornecedores/${id}`);
+  const b = [];
+  if (pode()) b.push(['editar', 'Editar', 'btn-primario']);
+  if (ehAdmin()) b.push(['excluir', 'Excluir', 'btn-perigo']);
+  let avisos = '';
+  if (f.ativo && f.dias_para_vencer !== null && f.dias_para_vencer <= 7) avisos += `<div class="aviso neutro"><p>Próxima cobrança vence <strong>${esc(textoDias(f.dias_para_vencer))}</strong> (${esc(fmtData(f.proximo_vencimento))})${f.valor ? `: ${esc(fmtMoeda(f.valor))}` : ''}.</p></div>`;
+  if (f.ativo && f.dias_fim_contrato !== null && f.dias_fim_contrato <= 30) avisos += `<div class="aviso neutro"><p>${f.dias_fim_contrato < 0 ? `O contrato terminou em ${esc(fmtData(f.contrato_fim))}.` : `O contrato termina ${esc(textoDias(f.dias_fim_contrato))} (${esc(fmtData(f.contrato_fim))}).`} Hora de renovar ou renegociar, e depois atualizar a data aqui.</p></div>`;
+  const vencimento = f.dia_vencimento
+    ? `Todo dia ${f.dia_vencimento}${f.periodicidade === 'mensal' ? '' : `, ${PERIODICIDADES[f.periodicidade].toLowerCase()} (a partir de ${MESES[(f.mes_referencia || 1) - 1].toLowerCase()})`}`
+    : 'Não informado';
+  el.innerHTML = `
+    <a class="voltar" href="#/fornecedores">← Fornecedores</a>
+    <div class="topo-pagina">
+      <div><div class="ficha-cab">${seloAtivo(f.ativo)}${f.servico ? ` ${selo('s', { s: [SERVICOS[f.servico], 'azul'] })}` : ''}</div>
+        <h1>${esc(f.nome)}</h1><p class="sub">${f.cnpj ? `${f.cnpj.length === 14 ? 'CNPJ' : 'CPF'} ${esc(fmtCnpj(f.cnpj))}` : 'CNPJ não informado'}</p></div>
+      <div class="acoes">${botoesAcao(b)}</div>
+    </div>
+    ${avisos}
+    <div class="grade-2">
+      <section class="bloco"><h2>Cobrança</h2>${dados([
+        ['Valor', f.valor === null ? '—' : `${fmtMoeda(f.valor)} (${PERIODICIDADES[f.periodicidade].toLowerCase()})`],
+        f.periodicidade !== 'mensal' && f.valor !== null && ['Equivale por mês a', fmtMoeda(f.valor_mensal)],
+        ['Vencimento', vencimento],
+        ['Próxima cobrança', seloVencimento(f), true],
+        ['Contrato', f.contrato_inicio || f.contrato_fim ? `${fmtData(f.contrato_inicio)} até ${fmtData(f.contrato_fim)}` : '—'],
+      ])}</section>
+      <section class="bloco"><h2>Contato</h2>${dados([
+        ['Pessoa de contato', f.contato],
+        ['Telefone', f.telefone],
+        ['E-mail', f.email ? `<a href="mailto:${esc(f.email)}">${esc(f.email)}</a>` : '—', true],
+        ['Site / portal', linkOuTexto(f.site), true],
+        ['Filial atendida', f.filial_id ? `<a href="#/filiais/${esc(f.filial_id)}">${esc(f.filial)}</a>` : 'Todas / empresa toda', true],
+        ['Observações', f.observacoes],
+      ])}</section>
+    </div>`;
+  ligarBotoes(el, {
+    editar: () => formFornecedor(f),
+    excluir: async () => {
+      const ok = await formulario({
+        titulo: `Excluir ${f.nome}?`,
+        intro: '<p class="modal-intro">O cadastro é apagado, mas fica registrado na auditoria. Se o serviço só foi cancelado, prefira editar e desmarcar "Fornecedor ativo" para manter o histórico.</p>',
+        textoBotao: 'Excluir fornecedor', classeBotao: 'btn-perigo',
+        enviar: () => api('DELETE', `/fornecedores/${f.id}`),
+      });
+      if (!ok) return false;
+      toast('Fornecedor excluído.');
+      atualizarContador();
+      ir('#/fornecedores');
+      return false;
+    },
+  });
+}
+
+// ---------------------------------------------------------------------
 // PÁGINA: Pendências
 // ---------------------------------------------------------------------
 async function paginaPendencias(el) {
   const d = await api('GET', '/pendencias');
   el.innerHTML = `
-    <div class="topo-pagina"><div><h1>Pendências de devolução</h1><p class="sub">Equipamentos e linhas que continuam com funcionários desligados.</p></div></div>
+    <div class="topo-pagina"><div><h1>Pendências</h1><p class="sub">Equipamentos e linhas com funcionários desligados, cobranças de fornecedores que vencem nos próximos 7 dias e contratos perto do fim.</p></div></div>
     <section class="bloco" id="pendEq"></section>
-    <section class="bloco mt" id="pendLi"></section>`;
+    <section class="bloco mt" id="pendLi"></section>
+    <section class="bloco mt" id="pendVenc"></section>
+    <section class="bloco mt" id="pendContr"></section>`;
+  blocoTabela($('#pendVenc', el), {
+    titulo: `Cobranças de fornecedores nos próximos 7 dias (${d.vencimentos.length})`,
+    colunas: [
+      { titulo: 'Vencimento', html: seloVencimento, texto: textoVencimento },
+      { titulo: 'Fornecedor', campo: 'nome' },
+      { titulo: 'Serviço', texto: (f) => SERVICOS[f.servico] },
+      { titulo: 'Valor', classe: 'num', texto: (f) => (f.valor === null ? '' : fmtMoeda(f.valor)) },
+      { titulo: 'Filial', texto: (f) => f.filial || 'Todas' },
+      { titulo: 'Telefone', campo: 'telefone' },
+    ],
+    linhas: d.vencimentos,
+    aoClicar: (f) => ir(`#/fornecedores/${f.id}`),
+    vazio: 'Nenhuma cobrança vence nos próximos 7 dias.',
+  });
+  blocoTabela($('#pendContr', el), {
+    titulo: `Contratos que terminam em até 30 dias ou já terminaram (${d.contratos.length})`,
+    colunas: [
+      { titulo: 'Fim do contrato', texto: textoContrato },
+      { titulo: 'Fornecedor', campo: 'nome' },
+      { titulo: 'Serviço', texto: (f) => SERVICOS[f.servico] },
+      { titulo: 'Contato', campo: 'contato' },
+      { titulo: 'Telefone', campo: 'telefone' },
+    ],
+    linhas: d.contratos,
+    aoClicar: (f) => ir(`#/fornecedores/${f.id}`),
+    vazio: 'Nenhum contrato perto do fim.',
+  });
   blocoTabela($('#pendEq', el), {
     titulo: `Equipamentos a devolver (${d.equipamentos.length})`,
     colunas: [
@@ -2138,6 +2344,8 @@ const PAGINAS = [
   ['/acessos', paginaAcessos],
   ['/acessos/cameras/:id', paginaCamera],
   ['/acessos/:id', paginaAcesso],
+  ['/fornecedores', paginaFornecedores],
+  ['/fornecedores/:id', paginaFornecedor],
   ['/pendencias', paginaPendencias],
   ['/relatorios', paginaRelatorios],
   ['/configuracoes', paginaConfiguracoes],
@@ -2151,6 +2359,7 @@ const MENU = [
   ['/movimentacoes', 'Movimentações'],
   ['/linhas', 'Linhas e chips'],
   ['/acessos', 'Acessos'],
+  ['/fornecedores', 'Fornecedores'],
   ['/pendencias', 'Pendências'],
   ['/relatorios', 'Relatórios'],
 ];
