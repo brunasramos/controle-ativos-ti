@@ -2017,6 +2017,7 @@ async function paginaFornecedor(el, [id]) {
         ['E-mail', f.email ? `<a href="mailto:${esc(f.email)}">${esc(f.email)}</a>` : '—', true],
         ['Site / portal', linkOuTexto(f.site), true],
         ['Filial atendida', f.filial_id ? `<a href="#/filiais/${esc(f.filial_id)}">${esc(f.filial)}</a>` : 'Todas / empresa toda', true],
+        f.outros.length && ['Também cadastrado em', f.outros.map((o) => `<a href="#/fornecedores/${esc(o.id)}">${esc(o.filial || 'Todas / empresa toda')}</a>${o.ativo ? '' : ' (inativo)'}`).join(', '), true],
         ['Observações', f.observacoes],
       ])}</section>
     </div>`;

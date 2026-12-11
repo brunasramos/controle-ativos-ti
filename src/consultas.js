@@ -180,5 +180,9 @@ export async function detalheAcesso(ctx) {
 export async function detalheFornecedor(ctx) {
   const f = await um(ctx.db, 'SELECT * FROM vw_fornecedores WHERE id = ?', ctx.params.id);
   if (!f) falha(404, 'Fornecedor não encontrado.');
-  return comVencimento(f);
+  // Mesmo CNPJ cadastrado em outras filiais
+  const outros = f.cnpj
+    ? await todos(ctx.db, 'SELECT id, filial_id, filial, ativo FROM vw_fornecedores WHERE cnpj = ? AND id <> ? ORDER BY filial COLLATE NOCASE', f.cnpj, f.id)
+    : [];
+  return { ...comVencimento(f), outros };
 }

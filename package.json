@@ -19,6 +19,8 @@
     "migrar6:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=migracoes/006_acessos.sql",
     "migrar7:local": "wrangler d1 execute controle-ativos-ti --local --file=migracoes/007_fornecedores.sql",
     "migrar7:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=migracoes/007_fornecedores.sql",
+    "migrar8:local": "wrangler d1 execute controle-ativos-ti --local --file=migracoes/008_fornecedor_por_filial.sql",
+    "migrar8:remoto": "wrangler d1 execute controle-ativos-ti --remote --file=migracoes/008_fornecedor_por_filial.sql",
     "backup": "wrangler d1 export controle-ativos-ti --remote --output=backup.sql"
   },
   "devDependencies": {

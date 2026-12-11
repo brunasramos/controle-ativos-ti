@@ -539,7 +539,7 @@ CREATE TABLE fornecedores (
   criado_em       TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   atualizado_em   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 );
-CREATE UNIQUE INDEX fornecedores_cnpj_uk ON fornecedores(cnpj) WHERE cnpj IS NOT NULL;
+CREATE UNIQUE INDEX fornecedores_cnpj_filial_uk ON fornecedores(cnpj, IFNULL(filial_id, '')) WHERE cnpj IS NOT NULL;
 CREATE INDEX fornecedores_filial_idx ON fornecedores(filial_id);
 
 CREATE VIEW vw_fornecedores AS
