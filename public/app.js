@@ -443,8 +443,8 @@ function blocoTabela(el, { titulo, colunas, linhas, aoClicar, acoes, vazio, expo
   el.querySelectorAll('[data-exp]').forEach((b) => { b.onclick = () => exportar(b.dataset.exp, titulo, colunas, linhas); });
 }
 
-function abas(el, lista) {
-  el.innerHTML = `<div class="abas" role="tablist">${lista.map((a, i) => `<button type="button" role="tab" data-aba="${i}" aria-selected="${i === 0}">${esc(a.titulo)}</button>`).join('')}</div><div class="aba-conteudo"></div>`;
+function abas(el, lista, inicial = 0) {
+  el.innerHTML = `<div class="abas" role="tablist">${lista.map((a, i) => `<button type="button" role="tab" data-aba="${i}" aria-selected="${i === inicial}">${esc(a.titulo)}</button>`).join('')}</div><div class="aba-conteudo"></div>`;
   const conteudo = $('.aba-conteudo', el);
   const mostrar = (i) => {
     el.querySelectorAll('[data-aba]').forEach((b) => b.setAttribute('aria-selected', String(Number(b.dataset.aba) === i)));
@@ -453,7 +453,7 @@ function abas(el, lista) {
       .catch((e) => { conteudo.innerHTML = `<div class="vazio">${esc(e.message)}</div>`; });
   };
   el.querySelectorAll('[data-aba]').forEach((b) => { b.onclick = () => mostrar(Number(b.dataset.aba)); });
-  mostrar(0);
+  mostrar(inicial);
 }
 
 const dados = (pares) => `<dl class="dados">${pares.filter(Boolean).map(([k, v, html]) => `<div><dt>${esc(k)}</dt><dd>${html ? v : esc(val(v))}</dd></div>`).join('')}</dl>`;
@@ -1256,6 +1256,11 @@ async function paginaFuncionario(el, [id]) {
     avisos += `<div class="aviso neutro"><p>${plural(d.linhas.length, 'linha telefônica continua', 'linhas telefônicas continuam')} em nome deste funcionário. Abra a linha para liberar ou transferir.</p></div>`;
   }
 
+  const acessosAtivos = d.acessos.filter((a) => a.ativo);
+  if (!ativo && acessosAtivos.length) {
+    avisos += `<div class="aviso"><p>${plural(acessosAtivos.length, 'acesso continua ativo', 'acessos continuam ativos')} (sistemas/e-mails) em nome deste funcionário. Troque as senhas ou desative e atualize o cadastro.</p></div>`;
+  }
+
   el.innerHTML = `
     <a class="voltar" href="#/funcionarios">← Funcionários</a>
     <div class="topo-pagina">
@@ -1271,6 +1276,7 @@ async function paginaFuncionario(el, [id]) {
     ])}</section>
     <section class="bloco mt" id="atuais"></section>
     ${d.linhas.length ? '<section class="bloco mt" id="linhasFunc"></section>' : ''}
+    ${d.acessos.length ? '<section class="bloco mt" id="acessosFunc"></section>' : ''}
     <section class="bloco mt" id="historico"></section>`;
 
   const itemEq = (v) => ({ id: v.equipamento_id, patrimonio: v.patrimonio, conservacao: v.conservacao_entrega, funcionario: f.nome });
@@ -1292,6 +1298,13 @@ async function paginaFuncionario(el, [id]) {
       titulo: 'Linhas telefônicas',
       colunas: [{ titulo: 'Número', campo: 'numero' }, { titulo: 'Operadora', campo: 'operadora' }, { titulo: 'Aparelho', campo: 'aparelho_patrimonio' }, { titulo: 'Situação', html: (l) => selo(l.status, STATUS_LINHA), texto: (l) => rot(STATUS_LINHA, l.status) }],
       linhas: d.linhas, aoClicar: (l) => ir(`#/linhas/${l.id}`), exportavel: false,
+    });
+  }
+  if (d.acessos.length) {
+    blocoTabela($('#acessosFunc', el), {
+      titulo: 'Sistemas e e-mails',
+      colunas: COLS_ACESSO_RESUMO,
+      linhas: d.acessos, aoClicar: (a) => ir(`#/acessos/${a.id}`), exportavel: false,
     });
   }
   blocoTabela($('#historico', el), {
@@ -1406,6 +1419,14 @@ async function paginaFilial(el, [id]) {
     {
       titulo: `Linhas (${d.linhas.length})`,
       render: (c) => blocoTabela(c, { titulo: `Linhas de ${fi.nome}`, colunas: [{ titulo: 'Número', campo: 'numero' }, { titulo: 'Operadora', campo: 'operadora' }, { titulo: 'Responsável', campo: 'funcionario' }, { titulo: 'Situação', html: (l) => selo(l.status, STATUS_LINHA), texto: (l) => rot(STATUS_LINHA, l.status) }], linhas: d.linhas, aoClicar: (l) => ir(`#/linhas/${l.id}`), vazio: 'Nenhuma linha nesta filial.' }),
+    },
+    {
+      titulo: `Câmeras (${d.cameras.length})`,
+      render: (c) => blocoTabela(c, { titulo: `Câmeras ativas em ${fi.nome}`, colunas: COLS_CAMERA.filter((k) => !['Filial', 'Situação'].includes(k.titulo)), linhas: d.cameras, aoClicar: (k) => ir(`#/acessos/cameras/${k.id}`), vazio: 'Nenhuma câmera cadastrada nesta filial.' }),
+    },
+    {
+      titulo: `Sistemas e e-mails (${d.acessos.length})`,
+      render: (c) => blocoTabela(c, { titulo: `Sistemas e e-mails de ${fi.nome}`, colunas: COLS_ACESSO_RESUMO, linhas: d.acessos, aoClicar: (a) => ir(`#/acessos/${a.id}`), vazio: 'Nenhum acesso ativo ligado a esta filial.' }),
     },
   ]);
   ligarBotoes(el, { editar: () => formFilial(fi) });
@@ -1550,6 +1571,292 @@ async function paginaLinha(el, [id]) {
       toast('Linha liberada.');
       atualizarContador();
       return true;
+    },
+  });
+}
+
+// ---------------------------------------------------------------------
+// PÁGINA: Acessos (câmeras das lojas, sistemas e e-mails)
+// Senhas e QR code só chegam do servidor para Administrador e TI.
+// ---------------------------------------------------------------------
+const TIPOS_ACESSO = { sistema: 'Sistema', email: 'E-mail' };
+const ABAS_ACESSOS = ['cameras', 'sistema', 'email'];
+const seloAtivo = (ativo, fem) => (ativo ? selo('a', { a: [fem ? 'Ativa' : 'Ativo', 'verde'] }) : selo('i', { i: [fem ? 'Inativa' : 'Inativo', 'cinza'] }));
+const textoAtivo = (ativo, fem) => (ativo ? (fem ? 'Ativa' : 'Ativo') : (fem ? 'Inativa' : 'Inativo'));
+// Só vira link o que começa com http(s):// (evita links "javascript:")
+const linkOuTexto = (v) => (/^https?:\/\//i.test(v || '') ? `<a href="${esc(v)}" target="_blank" rel="noopener noreferrer">${esc(v)}</a>` : esc(val(v)));
+
+async function copiarTexto(texto, msg) {
+  try { await navigator.clipboard.writeText(texto); toast(msg); } catch { toast('Não foi possível copiar. Selecione o texto e copie manualmente.', 'erro'); }
+}
+
+// Senha escondida com botões Mostrar/Copiar (use com acoesSenha em ligarBotoes)
+const htmlSenha = (s) => (s ? `<span data-senha data-oculta="1">••••••••</span> <button class="btn btn-sm" type="button" data-btn="verSenha">Mostrar</button> <button class="btn btn-sm" type="button" data-btn="copiarSenha">Copiar</button>` : '—');
+const acoesSenha = (el, senha) => ({
+  verSenha: () => {
+    const span = $('[data-senha]', el);
+    const oculta = span.dataset.oculta === '1';
+    span.textContent = oculta ? senha : '••••••••';
+    span.dataset.oculta = oculta ? '0' : '1';
+    $('[data-btn="verSenha"]', el).textContent = oculta ? 'Ocultar' : 'Mostrar';
+  },
+  copiarSenha: () => copiarTexto(senha, 'Senha copiada.'),
+});
+
+function svgQr(texto) {
+  if (!window.qrcode) return '<small class="fraco">Não foi possível carregar o gerador de QR code. Recarregue a página.</small>';
+  try {
+    if (qrcode.stringToBytesFuncs?.['UTF-8']) qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+    const q = qrcode(0, 'M');
+    q.addData(texto);
+    q.make();
+    return `<div class="qr-imagem" role="img" aria-label="QR code da câmera">${q.createSvgTag({ cellSize: 4, margin: 2, scalable: true })}</div>`;
+  } catch {
+    return '<small class="fraco">Código longo demais para gerar o QR.</small>';
+  }
+}
+
+const COLS_CAMERA = [
+  { titulo: 'Filial', campo: 'filial' },
+  { titulo: 'Local', campo: 'descricao' },
+  { titulo: 'Fabricante / modelo', texto: (l) => [l.fabricante, l.modelo].filter(Boolean).join(' ') },
+  { titulo: 'Nº de série', campo: 'numero_serie' },
+  { titulo: 'Aplicativo', campo: 'aplicativo' },
+  { titulo: 'IP / link', texto: (l) => [l.endereco, l.porta].filter(Boolean).join(':') },
+  { titulo: 'Usuário', campo: 'login_usuario' },
+  { titulo: 'Situação', html: (l) => seloAtivo(l.ativa, true), texto: (l) => textoAtivo(l.ativa, true) },
+];
+
+const colsAcesso = (tipo) => [
+  ...(tipo === 'email'
+    ? [{ titulo: 'E-mail', campo: 'login_usuario' }, { titulo: 'Provedor', campo: 'nome' }]
+    : [{ titulo: 'Sistema', campo: 'nome' }, { titulo: 'Login', campo: 'login_usuario' }, { titulo: 'Link', campo: 'endereco' }]),
+  { titulo: 'Responsável', texto: (l) => (l.funcionario ? `${l.funcionario}${l.funcionario_status === 'desligado' ? ' (desligado)' : ''}` : '') },
+  { titulo: 'Filial', campo: 'filial' },
+  { titulo: 'Situação', html: (l) => seloAtivo(l.ativo), texto: (l) => textoAtivo(l.ativo) },
+];
+
+// Lista curta (ficha da filial e do funcionário): sistemas e e-mails juntos
+const COLS_ACESSO_RESUMO = [
+  { titulo: 'Tipo', texto: (a) => TIPOS_ACESSO[a.tipo] },
+  { titulo: 'Sistema / provedor', campo: 'nome' },
+  { titulo: 'Login / e-mail', campo: 'login_usuario' },
+  { titulo: 'Responsável', campo: 'funcionario' },
+  { titulo: 'Situação', html: (a) => seloAtivo(a.ativo), texto: (a) => textoAtivo(a.ativo) },
+];
+
+function formCamera(cam = null) {
+  const nova = !cam;
+  return formulario({
+    titulo: nova ? 'Cadastrar câmera' : `Editar câmera: ${cam.descricao}`,
+    campos: [
+      { nome: 'filial_id', rotulo: 'Filial / loja', tipo: 'select', obrigatorio: true, opcoes: opcFiliais(true, cam?.filial_id) },
+      { nome: 'descricao', rotulo: 'Local / identificação', obrigatorio: true, ajuda: 'Ex.: Caixa 1, Fachada, DVR do estoque.' },
+      { nome: 'fabricante', rotulo: 'Fabricante' },
+      { nome: 'modelo', rotulo: 'Modelo' },
+      { nome: 'numero_serie', rotulo: 'Número de série' },
+      { nome: 'qrcode', rotulo: 'Código do QR code', attrs: 'autocomplete="off"', ajuda: 'O código impresso junto ao QR da etiqueta (ID da nuvem). O sistema desenha o QR na ficha. Visível só para Administrador e TI.' },
+      { nome: 'aplicativo', rotulo: 'Aplicativo de acesso', ajuda: 'App usado para ver as imagens.' },
+      { nome: 'endereco', rotulo: 'IP / DDNS / link' },
+      { nome: 'porta', rotulo: 'Porta' },
+      { nome: 'login_usuario', rotulo: 'Usuário', attrs: 'autocomplete="off"' },
+      { nome: 'login_senha', rotulo: 'Senha', tipo: 'password', attrs: 'autocomplete="new-password"', ajuda: 'Visível só para Administrador e TI.' },
+      { nome: 'ativa', rotulo: 'Câmera ativa', tipo: 'checkbox', padrao: true, largo: true },
+      { nome: 'observacoes', rotulo: 'Observações', tipo: 'textarea', largo: true },
+    ],
+    valores: cam || {},
+    textoBotao: nova ? 'Cadastrar' : 'Salvar alterações',
+    enviar: async (d) => {
+      const r = await api(nova ? 'POST' : 'PUT', nova ? '/cameras' : `/cameras/${cam.id}`, d);
+      toast(nova ? 'Câmera cadastrada.' : 'Alterações salvas.');
+      return r;
+    },
+  });
+}
+
+async function formAcesso(tipo, a = null) {
+  const novo = !a;
+  const email = tipo === 'email';
+  const funcs = await api('GET', '/funcionarios?status=ativo');
+  if (a?.funcionario_id && !funcs.some((f) => f.id === a.funcionario_id)) funcs.push({ id: a.funcionario_id, nome: a.funcionario, matricula: a.matricula, status: 'desligado' });
+  const campos = email ? [
+    { nome: 'login_usuario', rotulo: 'Endereço de e-mail', tipo: 'email', obrigatorio: true, largo: true, attrs: 'autocomplete="off"' },
+    { nome: 'nome', rotulo: 'Provedor / serviço', ajuda: 'Ex.: Gmail, Microsoft 365, hospedagem do site.' },
+    { nome: 'endereco', rotulo: 'Link do webmail' },
+  ] : [
+    { nome: 'nome', rotulo: 'Sistema', obrigatorio: true, ajuda: 'Ex.: ERP, PDV, portal do banco.' },
+    { nome: 'endereco', rotulo: 'Link / endereço de acesso' },
+    { nome: 'login_usuario', rotulo: 'Usuário / login', obrigatorio: true, attrs: 'autocomplete="off"' },
+  ];
+  campos.push(
+    { nome: 'login_senha', rotulo: 'Senha', tipo: 'password', attrs: 'autocomplete="new-password"', ajuda: 'Visível só para Administrador e TI.' },
+    { nome: 'funcionario_id', rotulo: 'Funcionário responsável', tipo: 'select', vazio: 'Nenhum', largo: true, opcoes: opcFuncionarios(funcs) },
+    { nome: 'filial_id', rotulo: 'Filial', tipo: 'select', vazio: 'Nenhuma', opcoes: opcFiliais(true, a?.filial_id) },
+    { nome: 'ativo', rotulo: 'Acesso ativo', tipo: 'checkbox', padrao: true },
+    { nome: 'observacoes', rotulo: 'Observações', tipo: 'textarea', largo: true },
+  );
+  const rotulo = email ? 'e-mail' : 'acesso ao sistema';
+  const aberto = formulario({
+    titulo: novo ? `Cadastrar ${rotulo}` : `Editar ${rotulo}`,
+    campos, valores: a || {},
+    textoBotao: novo ? 'Cadastrar' : 'Salvar alterações',
+    enviar: async (d) => {
+      const r = await api(novo ? 'POST' : 'PUT', novo ? '/acessos' : `/acessos/${a.id}`, novo ? { ...d, tipo } : d);
+      toast(novo ? 'Acesso cadastrado.' : 'Alterações salvas.');
+      return r;
+    },
+  });
+  // Ao escolher o funcionário, já sugere a filial dele
+  const selFunc = $('#f_funcionario_id');
+  const selFilial = $('#f_filial_id');
+  selFunc?.addEventListener('change', () => {
+    const f = funcs.find((x) => x.id === selFunc.value);
+    if (f?.filial_id && !selFilial.value && [...selFilial.options].some((o) => o.value === f.filial_id)) selFilial.value = f.filial_id;
+  });
+  return aberto;
+}
+
+async function listaCameras(c, filtros) {
+  c.innerHTML = `<div class="bloco-cab"><h2>Câmeras das lojas</h2><div class="acoes">${pode() ? '<button class="btn btn-primario" type="button" data-novo>Cadastrar câmera</button>' : ''}</div></div><div class="lista-acessos"></div>`;
+  $('[data-novo]', c)?.addEventListener('click', async () => { const r = await formCamera(); if (r) ir(`#/acessos/cameras/${r.id}`); });
+  await montarLista($('.lista-acessos', c), {
+    filtros: [
+      { nome: 'busca', tipo: 'busca', rotulo: 'Buscar', placeholder: 'Local, modelo, série, IP, aplicativo…' },
+      { nome: 'filial_id', rotulo: 'Filial', todos: 'Todas', opcoes: opcFiliais(false) },
+      { nome: 'ativa', rotulo: 'Situação', todos: 'Todas', opcoes: [{ valor: '1', texto: 'Ativas' }, { valor: '0', texto: 'Inativas' }] },
+    ],
+    valores: { ativa: '1', ...filtros },
+    carregar: (v) => api('GET', '/cameras' + qs(v)),
+    colunas: COLS_CAMERA,
+    aoClicar: (l) => ir(`#/acessos/cameras/${l.id}`),
+    tituloExport: 'Câmeras',
+    vazio: 'Nenhuma câmera encontrada.',
+  });
+}
+
+async function listaAcessos(c, tipo, filtros) {
+  const email = tipo === 'email';
+  c.innerHTML = `<div class="bloco-cab"><h2>${email ? 'E-mails' : 'Acessos a sistemas'}</h2><div class="acoes">${pode() ? `<button class="btn btn-primario" type="button" data-novo>${email ? 'Cadastrar e-mail' : 'Cadastrar acesso'}</button>` : ''}</div></div><div class="lista-acessos"></div>`;
+  $('[data-novo]', c)?.addEventListener('click', async () => { const r = await formAcesso(tipo); if (r) ir(`#/acessos/${r.id}`); });
+  await montarLista($('.lista-acessos', c), {
+    filtros: [
+      { nome: 'busca', tipo: 'busca', rotulo: 'Buscar', placeholder: email ? 'E-mail, provedor, responsável…' : 'Sistema, login, responsável…' },
+      { nome: 'filial_id', rotulo: 'Filial', todos: 'Todas', opcoes: opcFiliais(false) },
+      { nome: 'ativo', rotulo: 'Situação', todos: 'Todos', opcoes: [{ valor: '1', texto: 'Ativos' }, { valor: '0', texto: 'Inativos' }] },
+    ],
+    valores: { ativo: '1', ...filtros },
+    carregar: (v) => api('GET', '/acessos' + qs({ ...v, tipo })),
+    colunas: colsAcesso(tipo),
+    aoClicar: (l) => ir(`#/acessos/${l.id}`),
+    tituloExport: email ? 'E-mails' : 'Acessos a sistemas',
+    vazio: email ? 'Nenhum e-mail encontrado.' : 'Nenhum acesso encontrado.',
+  });
+}
+
+async function paginaAcessos(el, _p, params) {
+  const { aba, ...filtros } = params || {};
+  el.innerHTML = `
+    <div class="topo-pagina"><div><h1>Acessos</h1><p class="sub">Câmeras das lojas, sistemas e e-mails. Senhas e QR code aparecem só para Administrador e TI, na ficha de cada item.</p></div></div>
+    <section class="bloco" id="abasAcessos"></section>`;
+  // Guarda a aba no endereço (sem recarregar), para o "voltar" cair na mesma aba
+  const marcar = (i) => history.replaceState(null, '', `#/acessos?aba=${ABAS_ACESSOS[i]}`);
+  abas($('#abasAcessos', el), [
+    { titulo: 'Câmeras', render: (c) => { marcar(0); return listaCameras(c, filtros); } },
+    { titulo: 'Sistemas', render: (c) => { marcar(1); return listaAcessos(c, 'sistema', filtros); } },
+    { titulo: 'E-mails', render: (c) => { marcar(2); return listaAcessos(c, 'email', filtros); } },
+  ], Math.max(0, ABAS_ACESSOS.indexOf(aba)));
+}
+
+async function paginaCamera(el, [id]) {
+  const c = await api('GET', `/cameras/${id}`);
+  const b = [];
+  if (pode()) b.push(['editar', 'Editar', 'btn-primario']);
+  if (ehAdmin()) b.push(['excluir', 'Excluir', 'btn-perigo']);
+  el.innerHTML = `
+    <a class="voltar" href="#/acessos?aba=cameras">← Acessos</a>
+    <div class="topo-pagina">
+      <div><div class="ficha-cab">${seloAtivo(c.ativa, true)}</div><h1>${esc(c.descricao)}</h1>
+        <p class="sub">Câmera da filial <a href="#/filiais/${esc(c.filial_id)}">${esc(c.filial)}</a></p></div>
+      <div class="acoes">${botoesAcao(b)}</div>
+    </div>
+    <div class="grade-2">
+      <section class="bloco"><h2>Acesso</h2>${dados([
+        ['Aplicativo', c.aplicativo],
+        ['IP / DDNS / link', linkOuTexto(c.endereco), true],
+        ['Porta', c.porta],
+        ['Usuário', c.login_usuario],
+        pode() && ['Senha', htmlSenha(c.login_senha), true],
+      ])}
+      ${pode() && c.qrcode ? `<div class="qr-ficha"><h3>QR code</h3>${svgQr(c.qrcode)}<code>${esc(c.qrcode)}</code><button class="btn btn-sm" type="button" data-btn="copiarQr">Copiar código</button></div>` : ''}
+      </section>
+      <section class="bloco"><h2>Câmera</h2>${dados([
+        ['Filial', `<a href="#/filiais/${esc(c.filial_id)}">${esc(c.filial)}</a>`, true],
+        ['Fabricante', c.fabricante], ['Modelo', c.modelo], ['Nº de série', c.numero_serie],
+        !pode() && ['QR code', c.tem_qrcode ? 'Cadastrado' : '—'],
+        ['Observações', c.observacoes],
+        ['Atualizado em', fmtDataHora(c.atualizado_em)],
+      ])}</section>
+    </div>`;
+  ligarBotoes(el, {
+    ...acoesSenha(el, c.login_senha),
+    copiarQr: () => copiarTexto(c.qrcode, 'Código copiado.'),
+    editar: () => formCamera(c),
+    excluir: async () => {
+      const ok = await formulario({
+        titulo: `Excluir a câmera "${c.descricao}"?`,
+        intro: '<p class="modal-intro">O cadastro é apagado, mas fica registrado na auditoria. Se a câmera só foi desligada, prefira editar e desmarcar "Câmera ativa".</p>',
+        textoBotao: 'Excluir câmera', classeBotao: 'btn-perigo',
+        enviar: () => api('DELETE', `/cameras/${c.id}`),
+      });
+      if (!ok) return false;
+      toast('Câmera excluída.');
+      ir('#/acessos?aba=cameras');
+      return false;
+    },
+  });
+}
+
+async function paginaAcesso(el, [id]) {
+  const a = await api('GET', `/acessos/${id}`);
+  const email = a.tipo === 'email';
+  const voltar = `#/acessos?aba=${a.tipo}`;
+  const b = [];
+  if (pode()) b.push(['editar', 'Editar', 'btn-primario']);
+  if (ehAdmin()) b.push(['excluir', 'Excluir', 'btn-perigo']);
+  const aviso = a.ativo && a.funcionario_status === 'desligado'
+    ? `<div class="aviso"><p>O responsável <strong>${esc(a.funcionario)}</strong> foi desligado. Troque a senha${email ? ' ou desative o e-mail' : ' ou bloqueie o usuário no sistema'} e atualize este cadastro.</p></div>` : '';
+  el.innerHTML = `
+    <a class="voltar" href="${voltar}">← Acessos</a>
+    <div class="topo-pagina">
+      <div><div class="ficha-cab">${selo('t', { t: [TIPOS_ACESSO[a.tipo], 'azul'] })} ${seloAtivo(a.ativo)}</div>
+        <h1>${esc(email ? a.login_usuario : a.nome)}</h1><p class="sub">${esc(email ? (a.nome || 'E-mail') : 'Acesso a sistema')}</p></div>
+      <div class="acoes">${botoesAcao(b)}</div>
+    </div>
+    ${aviso}
+    <section class="bloco">${dados([
+      email ? ['Provedor', a.nome] : ['Sistema', a.nome],
+      [email ? 'E-mail' : 'Usuário / login', a.login_usuario],
+      pode() && ['Senha', htmlSenha(a.login_senha), true],
+      [email ? 'Webmail' : 'Link de acesso', linkOuTexto(a.endereco), true],
+      ['Responsável', a.funcionario_id ? `<a href="#/funcionarios/${esc(a.funcionario_id)}">${esc(a.funcionario)}</a>` : 'Nenhum', true],
+      ['Filial', a.filial_id ? `<a href="#/filiais/${esc(a.filial_id)}">${esc(a.filial)}</a>` : 'Nenhuma', true],
+      ['Observações', a.observacoes],
+      ['Atualizado em', fmtDataHora(a.atualizado_em)],
+    ])}</section>`;
+  ligarBotoes(el, {
+    ...acoesSenha(el, a.login_senha),
+    editar: () => formAcesso(a.tipo, a),
+    excluir: async () => {
+      const ok = await formulario({
+        titulo: 'Excluir este acesso?',
+        intro: '<p class="modal-intro">O cadastro é apagado, mas fica registrado na auditoria. Se o acesso só foi desativado, prefira editar e desmarcar "Acesso ativo".</p>',
+        textoBotao: 'Excluir acesso', classeBotao: 'btn-perigo',
+        enviar: () => api('DELETE', `/acessos/${a.id}`),
+      });
+      if (!ok) return false;
+      toast('Acesso excluído.');
+      ir(voltar);
+      return false;
     },
   });
 }
@@ -1828,6 +2135,9 @@ const PAGINAS = [
   ['/movimentacoes', paginaMovimentacoes],
   ['/linhas', paginaLinhas],
   ['/linhas/:id', paginaLinha],
+  ['/acessos', paginaAcessos],
+  ['/acessos/cameras/:id', paginaCamera],
+  ['/acessos/:id', paginaAcesso],
   ['/pendencias', paginaPendencias],
   ['/relatorios', paginaRelatorios],
   ['/configuracoes', paginaConfiguracoes],
@@ -1840,6 +2150,7 @@ const MENU = [
   ['/filiais', 'Filiais'],
   ['/movimentacoes', 'Movimentações'],
   ['/linhas', 'Linhas e chips'],
+  ['/acessos', 'Acessos'],
   ['/pendencias', 'Pendências'],
   ['/relatorios', 'Relatórios'],
 ];

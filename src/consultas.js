@@ -1,5 +1,5 @@
 // Consultas: telas de detalhe, painel, históricos e relatórios
-import { falha, um, todos, stmt, auditoria, semSenha } from './util.js';
+import { falha, um, todos, stmt, auditoria, semSenha, veSegredos } from './util.js';
 
 export async function detalheEquipamento(ctx) {
   const db = ctx.db;
@@ -13,8 +13,7 @@ export async function detalheEquipamento(ctx) {
     um(db, "SELECT * FROM vw_transferencias WHERE equipamento_id = ? AND status = 'em_transito'", id),
     um(db, 'SELECT * FROM manutencoes WHERE equipamento_id = ? AND data_retorno IS NULL', id),
   ]);
-  const veSenha = ['admin', 'ti'].includes(ctx.usuario.perfil);
-  return { equipamento: veSenha ? equipamento : semSenha(equipamento), vinculos, movimentacoes, linhas, transferencia, manutencao };
+  return { equipamento: veSegredos(ctx.usuario) ? equipamento : semSenha(equipamento), vinculos, movimentacoes, linhas, transferencia, manutencao };
 }
 
 export async function detalheFuncionario(ctx) {
@@ -22,12 +21,13 @@ export async function detalheFuncionario(ctx) {
   const id = ctx.params.id;
   const funcionario = await um(db, 'SELECT * FROM vw_funcionarios WHERE id = ?', id);
   if (!funcionario) falha(404, 'Funcionário não encontrado.');
-  const [atuais, historico, linhas] = await Promise.all([
+  const [atuais, historico, linhas, acessos] = await Promise.all([
     todos(db, 'SELECT * FROM vw_vinculos WHERE funcionario_id = ? AND data_devolucao IS NULL ORDER BY patrimonio', id),
     todos(db, 'SELECT * FROM vw_vinculos WHERE funcionario_id = ? ORDER BY data_entrega DESC', id),
     todos(db, "SELECT * FROM vw_linhas WHERE funcionario_id = ? AND status <> 'cancelada'", id),
+    todos(db, 'SELECT * FROM vw_acessos WHERE funcionario_id = ? ORDER BY ativo DESC, tipo, nome COLLATE NOCASE', id).then((l) => l.map(semSenha)),
   ]);
-  return { funcionario, atuais, historico, linhas };
+  return { funcionario, atuais, historico, linhas, acessos };
 }
 
 export async function detalheFilial(ctx) {
@@ -35,12 +35,14 @@ export async function detalheFilial(ctx) {
   const id = ctx.params.id;
   const filial = await um(db, 'SELECT * FROM vw_resumo_filial WHERE id = ?', id);
   if (!filial) falha(404, 'Filial não encontrada.');
-  const [equipamentos, funcionarios, linhas] = await Promise.all([
+  const [equipamentos, funcionarios, linhas, cameras, acessos] = await Promise.all([
     todos(db, "SELECT * FROM vw_equipamentos WHERE filial_id = ? AND status <> 'baixado' ORDER BY patrimonio", id).then((l) => l.map(semSenha)),
     todos(db, "SELECT * FROM vw_funcionarios WHERE filial_id = ? AND status = 'ativo' ORDER BY nome", id),
     todos(db, "SELECT * FROM vw_linhas WHERE filial_id = ? AND status <> 'cancelada' ORDER BY numero", id),
+    todos(db, 'SELECT * FROM vw_cameras WHERE filial_id = ? AND ativa = 1 ORDER BY descricao COLLATE NOCASE', id).then((l) => l.map(semSenha)),
+    todos(db, 'SELECT * FROM vw_acessos WHERE filial_id = ? AND ativo = 1 ORDER BY tipo, nome COLLATE NOCASE', id).then((l) => l.map(semSenha)),
   ]);
-  return { filial, equipamentos, funcionarios, linhas };
+  return { filial, equipamentos, funcionarios, linhas, cameras, acessos };
 }
 
 export async function detalheLinha(ctx) {
@@ -140,3 +142,15 @@ export function listarAuditoria(ctx) {
     `SELECT * FROM auditoria ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY id DESC LIMIT 500`, ...p);
 }
 
+// Ficha de uma câmera ou de um acesso: senha e QR code só para Administrador e TI
+export async function detalheCamera(ctx) {
+  const camera = await um(ctx.db, 'SELECT * FROM vw_cameras WHERE id = ?', ctx.params.id);
+  if (!camera) falha(404, 'Câmera não encontrada.');
+  return veSegredos(ctx.usuario) ? camera : semSenha(camera);
+}
+
+export async function detalheAcesso(ctx) {
+  const acesso = await um(ctx.db, 'SELECT * FROM vw_acessos WHERE id = ?', ctx.params.id);
+  if (!acesso) falha(404, 'Acesso não encontrado.');
+  return veSegredos(ctx.usuario) ? acesso : semSenha(acesso);
+}

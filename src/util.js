@@ -107,6 +107,8 @@ const MENSAGENS_UNICAS = {
   'linhas.numero': 'Esta linha já está cadastrada.',
   'linhas.iccid': 'Este ICCID já está cadastrado em outra linha.',
   'usuarios.email': 'Já existe um usuário com este e-mail.',
+  'cameras.numero_serie': 'Já existe uma câmera com este número de série.',
+  'acessos.login_usuario': 'Este e-mail já está cadastrado.',
   'vinculos.equipamento_id': 'Este equipamento já está com um funcionário.',
   'transferencias.equipamento_id': 'Este equipamento já tem uma transferência em andamento.',
   'manutencoes.equipamento_id': 'Este equipamento já está em manutenção.',
@@ -121,11 +123,17 @@ export function traduzirErro(msg = '') {
   return m || 'Erro inesperado.';
 }
 
-// A senha da conta do equipamento só aparece para Administrador e TI, e só na ficha
+// Senhas, padrão de desbloqueio e QR code das câmeras só aparecem para
+// Administrador e TI, e só na ficha. Nas listas vira apenas "tem ou não tem".
+const SEGREDOS = { login_senha: 'tem_senha', login_padrao: 'tem_padrao', qrcode: 'tem_qrcode' };
+
 export function semSenha(linha) {
-  if (linha && ('login_senha' in linha || 'login_padrao' in linha)) {
-    const { login_senha, login_padrao, ...resto } = linha;
-    return { ...resto, tem_senha: login_senha ? 1 : 0, tem_padrao: login_padrao ? 1 : 0 };
+  if (!linha) return linha;
+  const r = { ...linha };
+  for (const [campo, indicador] of Object.entries(SEGREDOS)) {
+    if (campo in r) { r[indicador] = r[campo] ? 1 : 0; delete r[campo]; }
   }
-  return linha;
+  return r;
 }
+
+export const veSegredos = (usuario) => ['admin', 'ti'].includes(usuario?.perfil);

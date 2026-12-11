@@ -285,3 +285,10 @@ textarea { resize: vertical; }
 .padrao-erro { color: var(--perigo) !important; }
 .padrao-ficha { width: 170px; margin-top: 8px; }
 .padrao-ficha small { display: block; margin-top: 4px; color: var(--cinza); }
+
+/* QR code da câmera na ficha */
+.qr-ficha { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--linha); }
+.qr-ficha h3 { margin: 0 0 8px; font-size: .78rem; font-weight: 400; color: var(--cinza); }
+.qr-imagem { width: 180px; max-width: 100%; }
+.qr-imagem svg { display: block; width: 100%; height: auto; }
+.qr-ficha code { display: block; margin: 8px 0; font-size: .85rem; overflow-wrap: anywhere; }

@@ -18,6 +18,8 @@ const num = (v) => {
   if (Number.isNaN(n)) falha(400, 'Valor numérico inválido.');
   return n;
 };
+// Senhas são guardadas exatamente como digitadas (sem tirar espaços)
+const senha = (v) => (v === undefined || v === null || v === '' ? null : String(v));
 // Valores numéricos vindos de <input type=number> já chegam com ponto decimal
 const valor = (v) => (typeof v === 'number' ? v : (/^\d+(\.\d+)?$/.test(String(v ?? '').trim()) ? Number(v) : num(v)));
 
@@ -48,7 +50,7 @@ export const CADASTROS = {
     rotulo: 'equipamento', view: 'vw_equipamentos', ordem: 'patrimonio',
     campos: {
       patrimonio: txt, categoria_id: txt, descricao: txt, fabricante: txt, numero_serie: txt, imei: digitos,
-      numero_telefone: txt, operadora: txt, login_usuario: txt, login_senha: (v) => (v === undefined || v === null || v === '' ? null : String(v)),
+      numero_telefone: txt, operadora: txt, login_usuario: txt, login_senha: senha,
       login_padrao: (v) => { const s = txt(v); return s ? s.replace(/[^1-9]/g, '') || null : null; },
       vpn_instalada: simNao,
       data_aquisicao: data, nota_fiscal: txt, valor_aquisicao: valor,
@@ -60,6 +62,7 @@ export const CADASTROS = {
     padroes: { conservacao: 'bom' },
     filtros: { status: 'status', filial_id: 'filial_id', categoria_id: 'categoria_id', funcionario_id: 'funcionario_id', vpn_instalada: 'vpn_instalada' },
     busca: ['patrimonio', 'descricao', 'fabricante', 'numero_serie', 'imei', 'funcionario', 'numero_telefone', 'login_usuario'],
+    segredos: true,
   },
   linhas: {
     rotulo: 'linha', view: 'vw_linhas', ordem: 'numero',
@@ -71,6 +74,31 @@ export const CADASTROS = {
     padroes: { status: 'disponivel' },
     filtros: { status: 'status', filial_id: 'filial_id', funcionario_id: 'funcionario_id', operadora: 'operadora' },
     busca: ['numero', 'iccid', 'numero_chip', 'funcionario', 'plano', 'aparelho', 'aparelho_patrimonio'],
+  },
+  cameras: {
+    rotulo: 'câmera', view: 'vw_cameras', ordem: 'filial COLLATE NOCASE, descricao', segredos: true,
+    campos: {
+      filial_id: txt, descricao: txt, fabricante: txt, modelo: txt, numero_serie: txt, qrcode: txt,
+      endereco: txt, porta: txt, aplicativo: txt, login_usuario: txt, login_senha: senha,
+      ativa: bool, observacoes: txt,
+    },
+    obrigatorios: { filial_id: 'Filial', descricao: 'Local / identificação' },
+    padroes: { ativa: 1 },
+    filtros: { filial_id: 'filial_id', ativa: 'ativa' },
+    busca: ['descricao', 'fabricante', 'modelo', 'numero_serie', 'filial', 'endereco', 'aplicativo', 'login_usuario'],
+  },
+  acessos: {
+    rotulo: 'acesso', view: 'vw_acessos', ordem: 'nome COLLATE NOCASE, login_usuario', segredos: true,
+    campos: {
+      nome: txt, endereco: txt, login_usuario: txt, login_senha: senha,
+      funcionario_id: txt, filial_id: txt, ativo: bool, observacoes: txt,
+    },
+    somenteCriacao: { tipo: txt },
+    obrigatorios: { login_usuario: 'Login / e-mail' },
+    obrigatoriosCriacao: { tipo: 'Tipo' },
+    padroes: { ativo: 1 },
+    filtros: { tipo: 'tipo', filial_id: 'filial_id', funcionario_id: 'funcionario_id', ativo: 'ativo' },
+    busca: ['nome', 'login_usuario', 'endereco', 'funcionario', 'filial'],
   },
 };
 
@@ -110,6 +138,29 @@ async function validar(ctx, nome, dados, antigo) {
   if (nome === 'funcionarios') {
     if (dados.cpf && dados.cpf.length !== 11) falha(400, 'O CPF deve ter 11 dígitos.');
     if ('filial_id' in dados && dados.filial_id !== antigo?.filial_id) {
+      const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
+      if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
+    }
+  }
+
+  if (nome === 'cameras' && dados.filial_id && dados.filial_id !== antigo?.filial_id) {
+    const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
+    if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
+  }
+
+  if (nome === 'acessos') {
+    if (!['sistema', 'email'].includes(final.tipo)) falha(400, 'Tipo de acesso inválido.');
+    if (final.tipo === 'sistema' && !final.nome) falha(400, 'Informe o nome do sistema.');
+    if (final.tipo === 'email' && dados.login_usuario) {
+      dados.login_usuario = dados.login_usuario.toLowerCase();
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(dados.login_usuario)) falha(400, 'Informe um endereço de e-mail válido.');
+    }
+    if (dados.funcionario_id && dados.funcionario_id !== antigo?.funcionario_id) {
+      const f = await um(db, 'SELECT status FROM funcionarios WHERE id = ?', dados.funcionario_id);
+      if (!f) falha(400, 'Funcionário não encontrado.');
+      if (f.status !== 'ativo') falha(400, 'Não é possível vincular o acesso a um funcionário desligado.');
+    }
+    if (dados.filial_id && dados.filial_id !== antigo?.filial_id) {
       const f = await um(db, 'SELECT ativa FROM filiais WHERE id = ?', dados.filial_id);
       if (!f || !f.ativa) falha(400, 'Escolha uma filial ativa.');
     }
@@ -156,7 +207,7 @@ export async function listar(ctx, nome) {
   }
   const sql = `SELECT * FROM ${cfg.view} ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${cfg.ordem} COLLATE NOCASE LIMIT 5000`;
   const linhas = await todos(ctx.db, sql, ...p);
-  return nome === 'equipamentos' ? linhas.map(semSenha) : linhas;
+  return cfg.segredos ? linhas.map(semSenha) : linhas;
 }
 
 export async function criar(ctx, nome) {

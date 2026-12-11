@@ -32,6 +32,8 @@ const ROTAS = [
   R('GET', '/funcionarios/:id', 'leitura', Q.detalheFuncionario),
   R('GET', '/filiais/:id', 'leitura', Q.detalheFilial),
   R('GET', '/linhas/:id', 'leitura', Q.detalheLinha),
+  R('GET', '/cameras/:id', 'leitura', Q.detalheCamera),
+  R('GET', '/acessos/:id', 'leitura', Q.detalheAcesso),
 
   R('POST', '/mov/entregar', 'edicao', M.entregar),
   R('POST', '/mov/devolver', 'edicao', M.devolver),
